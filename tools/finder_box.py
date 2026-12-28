@@ -374,8 +374,7 @@ def kaggle(final):
             yield r["photo_name"], im, q, r["value"]
 
 
-READERS = ("attention_red", "attention_red_s1", "attention_red_s2",
-           "attention_loose", "attention_loose_s1", "attention_loose_s2")
+READERS = ("attention_clean", "attention_clean_s1", "attention_clean_s2")     # those trained are scored
 
 
 def test(name, final, looks, wider, taller, device):
@@ -399,6 +398,9 @@ def test(name, final, looks, wider, taller, device):
     for k, col in zip(("tilt_off_deg", "centre_off_heights", "width_ratio", "height_ratio"), np.array(off).T):
         res[k + "_10_50_90"] = np.percentile(col, [10, 50, 90]).round(3).tolist()
     for run in READERS:
+        if not os.path.exists(f"work/runs/{run}/last.pt"):
+            print(f"no reader {run}: not scored", flush=True)
+            continue
         reader = MeterNet("attention", 1.0).to(device).eval()
         reader.load_state_dict(torch.load(f"work/runs/{run}/last.pt", weights_only=False, map_location=device)["model"])
         res[run] = round(float(np.mean([f.right(a[0], v) for a, v in zip(f.read(reader, cuts, device), values)])), 4)

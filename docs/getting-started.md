@@ -75,6 +75,9 @@ another folder. Then, in this order:
    docker compose run --rm meternet python tools/finder_box.py train finder_clean_s2 --seed 2 --longer 1.6 --shine 0.3
    ```
 
+   `finder.py` ends by scoring its finder on the Kaggle test photos. The readings are scored only if the
+   reader of step 3 is there; the box overlap is reported either way.
+
 5. Train the up/down network:
 
    ```

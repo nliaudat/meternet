@@ -27,7 +27,7 @@ OUT = "work/runs/finder"     # main() changes the last part to the run name give
 PREP = "work/prepared/finder"
 S = 256                      # the finder sees S x S; its mask is S/2
 right = t.right              # kept here for scripts that call finder.right
-READER = "work/runs/attention_red/last.pt"
+READER = "work/runs/attention_clean_s1/last.pt"           # for the Kaggle score; left out if not trained
 
 
 class Finder(nn.Module):
@@ -316,8 +316,6 @@ def find(finder, im, device):
 
 @torch.no_grad()
 def test_kaggle(finder, device):
-    reader = MeterNet("attention", 1.0).to(device).eval()
-    reader.load_state_dict(torch.load(READER, weights_only=False)["model"])
     here = os.path.dirname(os.path.abspath(__file__))
     unseen = set(open(os.path.join(here, "kaggle_clean.txt"), encoding="utf8").read().split())
     a, b, values, ious, lost, clean = [], [], [], [], 0, []
@@ -341,21 +339,28 @@ def test_kaggle(finder, device):
         a.append(window)
         b.append(turned)
         values.append(value)
+    c, good, ious = np.array(clean), np.array(drawn), np.array(ious)
+    res = {"n": len(values), "not_found": lost, "clean_n": int(c.sum()),
+           "clean_box_iou_over_0.5": round(float(np.mean(ious[c & good] > 0.5)), 4),
+           "box_iou_median": round(float(np.median(ious[good])), 3),
+           "box_iou_over_0.5": round(float(np.mean(ious[good] > 0.5)), 4)}
+    np.save(f"{OUT}/kaggle_windows.npy", np.stack(a))
+    if not os.path.exists(READER):
+        print(f"no reader at {READER}: the Kaggle readings are not scored", flush=True)
+        return res
+    reader = MeterNet("attention", 1.0).to(device).eval()
+    reader.load_state_dict(torch.load(READER, weights_only=False, map_location=device)["model"])
     upright, flipped = read(reader, a, device), read(reader, b, device)
     both = [u if u[1] >= f[1] else f for u, f in zip(upright, flipped)]
-    np.save(f"{OUT}/kaggle_windows.npy", np.stack(a))
-    c, good, ious = np.array(clean), np.array(drawn), np.array(ious)
     ok_up = np.array([right(r[0], v) for r, v in zip(upright, values)])
     ok_both = np.array([right(r[0], v) for r, v in zip(both, values)])
-    return {"n": len(values), "not_found": lost, "clean_n": int(c.sum()),
-            "clean_box_iou_over_0.5": round(float(np.mean(ious[c & good] > 0.5)), 4),
-            "clean_right_assuming_upright": round(float(ok_up[c].mean()), 4),
-            "clean_right_trying_both_ways": round(float(ok_both[c].mean()), 4),
-            "box_iou_median": round(float(np.median(ious[good])), 3),
-            "box_iou_over_0.5": round(float(np.mean(ious[good] > 0.5)), 4),
-            "right_assuming_upright": round(float(np.mean([right(r[0], v) for r, v in zip(upright, values)])), 4),
-            "right_trying_both_ways": round(float(np.mean([right(r[0], v) for r, v in zip(both, values)])), 4),
-            "turned_over": int(sum(f[1] > u[1] for u, f in zip(upright, flipped)))}
+    res.update({"reader": READER,
+                "clean_right_assuming_upright": round(float(ok_up[c].mean()), 4),
+                "clean_right_trying_both_ways": round(float(ok_both[c].mean()), 4),
+                "right_assuming_upright": round(float(ok_up.mean()), 4),
+                "right_trying_both_ways": round(float(ok_both.mean()), 4),
+                "turned_over": int(sum(f[1] > u[1] for u, f in zip(upright, flipped)))})
+    return res
 
 
 def main():
