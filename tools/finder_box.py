@@ -3,6 +3,9 @@
     docker compose run --rm meternet python tools/finder_box.py train <run name> [--epochs 16] [--seed 0]
     docker compose run --rm meternet python tools/finder_box.py test <run name> [--final]
 
+With --ends the finder also says which end of the counter is left, so no up/down network is needed.
+Run tools/finder_ends.py first: it writes the direction labels.
+
 The older finder (tools/finder.py) learns the outline round all digit boxes. On a tilted counter that
 outline is much taller than the counter. Here the true tilted rectangle is worked out from the boxes,
 and every pixel on the counter votes for its centre, tilt, width and height. Finding looks at the whole
@@ -151,11 +154,14 @@ def geometry(split):
 # ---- model -----------------------------------------------------------------
 class BoxFinder(f.Finder):
     """Mask plus, on a 64 x 64 grid: way to the centre (2), tilt as cos and sin of the double angle (2),
-    log half-width, log half-height. The double angle is the same for a counter and its half turn."""
+    log half-width, log half-height. The double angle is the same for a counter and its half turn.
+    With ends, two more: the unit vector pointing the way the counter reads."""
 
-    def __init__(self):
+    def __init__(self, ends=False):
         super().__init__()
-        self.box = nn.Sequential(conv(32, 32, 3, 1, 32), conv(32, 64, 1), conv(64, 64, 3, 1, 64), nn.Conv2d(64, 6, 1))
+        self.ends = ends
+        self.box = nn.Sequential(conv(32, 32, 3, 1, 32), conv(32, 64, 1), conv(64, 64, 3, 1, 64),
+                                 nn.Conv2d(64, 8 if ends else 6, 1))
 
     def forward(self, x):
         feats = []
@@ -169,6 +175,14 @@ class BoxFinder(f.Finder):
             if i == 1:
                 box = self.box(y)
         return self.head(y), box
+
+
+def load(path, device):
+    """A trained BoxFinder, with or without the outputs for the reading direction."""
+    state = torch.load(path, map_location=device)
+    model = BoxFinder(ends=state["box.3.weight"].shape[0] == 8).to(device).eval()
+    model.load_state_dict(state)
+    return model
 
 
 # ---- training --------------------------------------------------------------
@@ -206,7 +220,9 @@ def glare(x, g, share):
 def augment(x, g, longer=1.0, shine=0.0):
     """Any turn, distance, position, mirror and slight stretch. Returns photo, mask (S/2) and rectangles.
 
-    longer: half of the strips are stretched along the wheels, by up to this factor. shine: see glare()."""
+    longer: half of the strips are stretched along the wheels, by up to this factor. shine: see glare().
+    A 7th column of g says that the width vector points the reading way. A mirrored photo loses it:
+    mirrored digits have no reading way."""
     n, dev = len(x), x.device
     u = lambda lo, hi: torch.empty(n, device=dev).uniform_(lo, hi)
     a, z, sq = u(-math.pi, math.pi), torch.exp(u(math.log(0.7), math.log(1.7))), torch.exp(u(-0.12, 0.12))
@@ -214,6 +230,8 @@ def augment(x, g, longer=1.0, shine=0.0):
     a = torch.where(level, u(-0.25, 0.25) - torch.atan2(g[:, 3], g[:, 2]), a)
     mirror = torch.where(torch.rand(n, device=dev) < 0.5, -1.0, 1.0)
     a = torch.where(level, -a, a)                               # theta maps new pixels to old ones
+    if g.shape[1] > 6:                      # level ones both ways up, or "left to right" would always be right
+        a = torch.where(level & (torch.rand(n, device=dev) < 0.5), a + math.pi, a)
     m = torch.stack([z * sq * a.cos() * mirror, -z * sq * a.sin(),
                      z / sq * a.sin() * mirror, z / sq * a.cos()], 1).view(n, 2, 2)
     if longer > 1:
@@ -228,6 +246,8 @@ def augment(x, g, longer=1.0, shine=0.0):
     mask = F.grid_sample(mask, where, padding_mode="reflection", align_corners=False)
     back = torch.linalg.inv(m)
     new = torch.cat([(back @ v[:, :, None])[:, :, 0] for v in (g[:, :2] - shift, g[:, 2:4], g[:, 4:6])], 1)
+    if g.shape[1] > 6:
+        new = torch.cat([new, (g[:, 6] * (mirror > 0))[:, None]], 1)
     if shine:
         x = glare(x, new, shine)
     c = (n, 1, 1, 1)
@@ -261,14 +281,32 @@ def box_loss(box, g):
     parts = [across / v(low), along / v(3 * low), (box[:, 4] - v(w.log())) * 2, box[:, 5] - v(h.log()),
              (box[:, 2] - v(turn[:, 0])) * v(w / low / 2), (box[:, 3] - v(turn[:, 1])) * v(w / low / 2)]
     err = sum(F.smooth_l1_loss(e, torch.zeros_like(e), reduction="none", beta=0.1) for e in parts)
+    if box.shape[1] == 8:                                      # reading direction, where it is known
+        way = F.smooth_l1_loss(box[:, 6:8], ax[:, :, 0, 0][:, :, None, None].expand_as(box[:, 6:8]),
+                               reduction="none", beta=0.1).sum(1)
+        err = err + way * v(g[:, 6])
     count = on.sum((1, 2))
     return ((err * on).sum((1, 2)) / count.clamp_min(1))[count > 0].sum() / max(len(g), 1)
 
 
+def end_right(box, g):
+    """(right, asked): photos of known direction on which most counter pixels point the reading way."""
+    on = inside(g, box.shape[-1])
+    agree = ((box[:, 6:8] * g[:, 2:4, None, None]).sum(1) > 0) & on
+    asked = (g[:, 6] > 0) & on.any(2).any(1)
+    return (asked & (2 * agree.sum((1, 2)) > on.sum((1, 2)))).sum().item(), asked.sum().item()
+
+
 class Photos(Dataset):
-    def __init__(self, split):
+    def __init__(self, split, ends=False):
         g = geometry(split)
         self.keep = np.flatnonzero((g[:, 2:] != 0).any(1))      # leave out photos with no usable rectangle
+        if ends:                                                # turn the vectors to point the reading way
+            end = np.load(f"{f.PREP}/{split}_end.npy")
+            if len(end) != len(g):
+                raise SystemExit(f"{split}: {len(end)} direction labels for {len(g)} photos")
+            g = np.concatenate([g, (end != 0)[:, None]], 1).astype(np.float32)
+            g[end < 0, 2:6] *= -1
         self.g = g[self.keep]
         self.path, self.x = f"{f.PREP}/{split}_x.npy", None
 
@@ -298,7 +336,10 @@ def vote(prob, box):
     c2, s2 = np.median(v[:, 2:4], 0)
     t, h = math.atan2(s2, c2) / 2, math.exp(np.median(v[:, 5]))
     ax = np.array([math.cos(t), math.sin(t)])
-    return join(prob, blob, ax, h)
+    g = join(prob, blob, ax, h)
+    if len(v[0]) == 8 and np.median(v[:, 6:8], 0) @ g[2:4] < 0:  # the width vector points the reading way
+        g[2:] *= -1
+    return g
 
 
 def join(prob, blob, ax, h):
@@ -326,7 +367,9 @@ def join(prob, blob, ax, h):
 # ---- finding ---------------------------------------------------------------
 @torch.no_grad()
 def locate(model, im, device):
-    """finder.locate, by votes: (tilt in degrees, centre, width, height) in pixels, or None."""
+    """finder.locate, by votes: (tilt in degrees, centre, width, height) in pixels, or None.
+
+    The tilt is within a half turn, or within a full one if the model tells the two ends apart."""
     x = torch.from_numpy(np.array(im.convert("RGB").resize((S, S), Image.BILINEAR))).permute(2, 0, 1)[None].to(device)
     mask, box = model(x.float() / 255)
     g = vote(mask.float().sigmoid()[0, 0].cpu().numpy(), box.float()[0].cpu().numpy())
@@ -337,7 +380,12 @@ def locate(model, im, device):
     w = math.hypot(*a)
     h = abs(a[0] * b[1] - a[1] * b[0]) / w
     deg = math.degrees(math.atan2(a[1], a[0]))
-    return (deg + 90) % 180 - 90, (g[:2] + 1) * k, 2 * w, 2 * h
+    return wrap(deg, model.ends), (g[:2] + 1) * k, 2 * w, 2 * h
+
+
+def wrap(deg, ends):
+    half = 180 if ends else 90
+    return (deg + half) % (2 * half) - half
 
 
 def find(model, im, device, looks=(2.0, 2.0)):
@@ -353,7 +401,7 @@ def find(model, im, device, looks=(2.0, 2.0)):
         got = locate(model, view, device)
         if got is None:
             break
-        turn = (deg + got[0] + 90) % 180 - 90
+        turn = wrap(deg + got[0], model.ends)
         rect = turn, o + ax * got[1][0] + dn * got[1][1], got[2], got[3]
     return rect
 
@@ -378,9 +426,8 @@ READERS = ("attention_clean", "attention_clean_s1", "attention_clean_s2")     # 
 
 
 def test(name, final, looks, wider, taller, device):
-    model = BoxFinder().to(device).eval()
-    model.load_state_dict(torch.load(f"work/runs/{name}/last.pt", map_location=device))
-    cuts, values, off, lost, misplaced = [], [], [], 0, bad_outlines()
+    model = load(f"work/runs/{name}/last.pt", device)
+    cuts, values, off, lost, misplaced, ends = [], [], [], 0, bad_outlines(), []
     for photo, im, q, value in kaggle(final):
         rect, true = find(model, im, device, looks), f.tight_rect(q)
         values.append(value)
@@ -391,12 +438,15 @@ def test(name, final, looks, wider, taller, device):
         cuts.append(f.cut(im, (rect[0], rect[1], rect[2] * wider, rect[3] * taller)))
         if photo in misplaced:
             continue                                            # nothing to compare the rectangle with
+        ends.append(math.cos(math.radians(rect[0] - true[0])) > 0)      # these photos are upright
         off.append((abs((rect[0] - true[0] + 90) % 180 - 90), np.linalg.norm(rect[1] - true[1]) / true[3],
                     rect[2] / true[2], rect[3] / true[3]))
     res = {"photos": len(values), "not_found": lost, "rule": "nearest", "looks": list(looks), "wider": wider,
            "taller": taller}
     for k, col in zip(("tilt_off_deg", "centre_off_heights", "width_ratio", "height_ratio"), np.array(off).T):
         res[k + "_10_50_90"] = np.percentile(col, [10, 50, 90]).round(3).tolist()
+    if model.ends:
+        res["end_right"] = round(float(np.mean(ends)), 4)
     for run in READERS:
         if not os.path.exists(f"work/runs/{run}/last.pt"):
             print(f"no reader {run}: not scored", flush=True)
@@ -409,27 +459,28 @@ def test(name, final, looks, wider, taller, device):
         h.write(json.dumps(res) + "\n")
 
 
-def train(name, epochs, device, workers, seed=0, longer=1.0, shine=0.0):
+def train(name, epochs, device, workers, seed=0, longer=1.0, shine=0.0, ends=False):
     out = f"work/runs/{name}"
     if os.path.exists(f"{out}/last.pt"):
         raise SystemExit(f"{out} already holds a model")
     torch.manual_seed(seed)
     np.random.seed(seed)
     os.makedirs(out, exist_ok=True)
-    model = BoxFinder().to(device)
+    model = BoxFinder(ends).to(device)
     print(f"parameters {sum(q.numel() for q in model.parameters()):,}", flush=True)
-    sets = [Photos("train"), Photos(f.cache("full")), Photos(f.cache("near"))]
+    sets = [Photos(s, ends) for s in ("train", f.cache("full"), f.cache("near"))]
     weights = [share / len(d) for d, share in zip(sets, (0.25, 0.25, 0.5)) for _ in range(len(d))]
     loader = DataLoader(ConcatDataset(sets), 96, sampler=WeightedRandomSampler(weights, 32768, replacement=True),
                         num_workers=workers, pin_memory=device == "cuda", persistent_workers=workers > 0, drop_last=True)
-    val = DataLoader(Photos("test"), 96, num_workers=min(workers, 2))
+    val = DataLoader(Photos("test", ends), 96, num_workers=min(workers, 2))
+    settings = [epochs, seed, longer, shine] + ([True] if ends else [])
     opt = torch.optim.AdamW(model.parameters(), 3e-3, weight_decay=0.05)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, 3e-3, total_steps=epochs * len(loader), pct_start=0.08)
     scaler = torch.amp.GradScaler(device, enabled=device == "cuda")
     first, state = 0, f"{out}/state.pt"                         # a stopped run goes on from its last epoch
     if os.path.exists(state):
         old = torch.load(state, map_location=device, weights_only=False)
-        if old["settings"] != [epochs, seed, longer, shine]:
+        if old["settings"] != settings:
             raise SystemExit(f"{state} is from a run with other settings")
         for part, name_ in ((model, "model"), (opt, "opt"), (sched, "sched"), (scaler, "scaler")):
             part.load_state_dict(old[name_])
@@ -457,6 +508,7 @@ def train(name, epochs, device, workers, seed=0, longer=1.0, shine=0.0):
             sums += seg.item(), geo.item()
         model.eval()
         inter = union = geo = 0.0
+        told = np.zeros(2)
         with torch.no_grad():
             for x, g in val:
                 g = g.to(device)
@@ -465,11 +517,15 @@ def train(name, epochs, device, workers, seed=0, longer=1.0, shine=0.0):
                 inter += ((mask > 0) & true).sum().item()
                 union += ((mask > 0) | true).sum().item()
                 geo += box_loss(box, g).item() / len(val)
+                if ends:
+                    told += end_right(box, g)
         line = {"epoch": epoch + 1, "mask_loss": round(sums[0] / len(loader), 4), "box_loss": round(sums[1] / len(loader), 4),
                 "test_mask_iou": round(inter / max(union, 1), 4), "test_box_loss": round(geo, 4),
                 "seconds": round(time.time() - start)}
+        if ends:
+            line["test_end_right"] = round(told[0] / max(told[1], 1), 4)
         print(json.dumps(line), flush=True)
-        torch.save({"epoch": epoch + 1, "settings": [epochs, seed, longer, shine], "model": model.state_dict(),
+        torch.save({"epoch": epoch + 1, "settings": settings, "model": model.state_dict(),
                     "opt": opt.state_dict(), "sched": sched.state_dict(), "scaler": scaler.state_dict()}, state + ".tmp")
         os.replace(state + ".tmp", state)
     torch.save(model.state_dict(), f"{out}/last.pt")            # only a finished run has this file
@@ -485,6 +541,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--longer", type=float, default=1.0, help="stretch half of the training strips by up to this")
     ap.add_argument("--shine", type=float, default=0.0, help="share of training photos with glare spots")
+    ap.add_argument("--ends", action="store_true", help="also learn which end is left (tools/finder_ends.py)")
     ap.add_argument("--final", action="store_true", help="score the clean photos, once tuning is over")
     ap.add_argument("--looks", type=float, nargs="*", default=(2.0, 2.0))
     ap.add_argument("--wider", type=float, default=1.0)
@@ -492,7 +549,7 @@ def main():
     a = ap.parse_args()
     device = "cuda" if torch.cuda.is_available() else "cpu"
     if a.what == "train":
-        train(a.run, a.epochs, device, a.workers, a.seed, a.longer, a.shine)
+        train(a.run, a.epochs, device, a.workers, a.seed, a.longer, a.shine, a.ends)
     else:
         test(a.run, a.final, a.looks, a.wider, a.taller, device)
 
