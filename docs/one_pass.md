@@ -114,3 +114,28 @@ All five are CC BY 4.0. "Very likely" rests on counts and classes, not on compar
 Cheaper things to try on the chain first, for the same goal of less work on the chip: merge up/down into
 the finder (in progress, `tools/finder_ends.py`), and use fewer close looks (without any, readings right
 fell from about 63-65% to 44-48% by the old reading rule, so one look needs testing).
+
+## Existing projects (searched 2026-12-28)
+
+No project was found that reads a whole mechanical counter on a microcontroller with published
+pretrained weights. The search was web search plus the pages below, so it can miss some.
+
+| project | how it reads | runs on | licence | use to us |
+|---|---|---|---|---|
+| [jomjol/AI-on-the-edge-device](https://github.com/jomjol/AI-on-the-edge-device) | digit regions, one network each | ESP32-CAM | [private, non-commercial](https://github.com/jomjol/AI-on-the-edge-device/blob/main/Licence.md) | the working product if the aim is only to read a meter; its code does not fit MIT / Apache-2.0 |
+| [RodrigoBuzzatti/tcc-water-meter-reader](https://github.com/RodrigoBuzzatti/tcc-water-meter-reader) | YOLO11n-obb window finder, then PARSeq-tiny or CRNN on the strip | PC CPU, 150 ms | none stated | nearest design to ours; detector file is 10 MB |
+| [ED-DAMI/HydroZero](https://github.com/ED-DAMI/HydroZero) | ResNet18 on the cropped window, five digit heads; no finder | PC | MIT | 93.5% whole readings on the Dryad 5-digit test (its own report); our clean readers: 97.5% |
+| [sumi56s/meter-reader-yolo-models](https://github.com/sumi56s/meter-reader-yolo-models) | YOLO11n, digits sorted left to right, on a given crop | PC | AGPL-3.0 | ready-made detector for a quick one-pass trial on crops, not for shipping |
+| [ZZZHANG-jx/WMeter-Reader](https://github.com/ZZZHANG-jx/WMeter-Reader) | detection, then each wheel and pointer | PC | none stated | source of WMeter5K, which we have |
+
+## More datasets
+
+| dataset | what it holds | licence / access | verdict |
+|---|---|---|---|
+| [Copel-AMR](https://web.inf.ufpr.br/vri/databases/copel-amr/) | 12,500 field photos of electricity meters, fully annotated ([paper](https://arxiv.org/pdf/2009.10181)) | on request, research community | **worth requesting**: large, unfamiliar meters; likely research use only |
+| [IEEE DataPort water meters](https://doi.org/10.21227/tdqj-cw20) | 1,244 images with masks | CC BY as quoted by the tcc project | **do not train on it**: the count equals our Kaggle / Toloka test set, so it is probably the same photos |
+| [ud-smart-city/water-meter-image](https://huggingface.co/datasets/ud-smart-city/water-meter-image) | sample of a paid set | CC BY-NC-ND 4.0 | skip |
+| [utilitimetersai](https://huggingface.co/datasets/utilitimetersai/Annotated-Mechanical-Utility-Meter-Dials-Dataset) | 50-image preview of a paid set | CC BY-NC 4.0 | skip |
+| [NRC-GAMMA](https://arxiv.org/pdf/2111.06827) | 28,883 photos of one gas meter, pointer dials | CC BY 4.0 | skip: no digit wheels |
+
+The Dryad word-wheel set that searches report as new (2026) is already in `data/`.
