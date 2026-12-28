@@ -1,0 +1,75 @@
+# MeterNet
+
+Reads every digit of a mechanical utility meter from one photo, with models small enough to target a
+microcontroller.
+
+```
+photo -> counter finder -> up/down check -> reader -> "00123456" (+ "check" if unsure)
+```
+
+| network | job | size |
+|---|---|---|
+| finder | finds the counter and cuts it out level | about 220,000 parameters, 343 KB int8 `.tflite` |
+| up/down | turns an upside-down cut the right way | 14,721 parameters, 38 KB int8 `.tflite` |
+| reader | reads all wheels of the 48 x 320 cut at once | 463,781 parameters, 631 KB int8 `.tflite` |
+
+The number of wheels is not configured: the reader works it out (up to 10).
+
+**Status: research project.** The models run on a PC. ESP-DL (`.espdl`) and TensorFlow Lite exports
+exist, but **nothing has been run or timed on a chip**. Trained weights and training data are not part
+of this repository.
+
+## Accuracy
+
+Whole readings exactly right, float32 reader, on 100 Kaggle water-meter photos with no copy found in
+the training data: **68.0%** (mean of three training seeds: 60, 75, 69%). With the counter outline
+drawn by hand instead of found: 74.3%. With so few photos the 95% range is about 9 points either way.
+More test sets, int8 figures and known limits: [docs/results.md](docs/results.md).
+
+## Quick start
+
+Needs Docker with an NVIDIA GPU, and trained models in `work/runs/`
+(see [Getting started](docs/getting-started.md)).
+
+```
+docker compose build
+docker compose run --rm meternet python tools/read.py work/photos
+```
+
+One line per photo: black wheels then red wheels, no decimal point. `check` after the digits means the
+reader was unsure. A line without it can still be wrong.
+
+## Documentation
+
+| page | contents |
+|---|---|
+| [Getting started](docs/getting-started.md) | setup, reading photos, training |
+| [How it works](docs/model.md) | the three networks and the decoding rules |
+| [Data](docs/data.md) | sources, licences, folder layout |
+| [Results](docs/results.md) | accuracy, quantization, limits |
+| [Deployment](docs/deployment.md) | ESP-DL and TensorFlow Lite export, what the firmware must do |
+| [Scripts](docs/tools.md) | what each file in `tools/` does |
+
+## Layout
+
+```
+tools/     training, evaluation, export and reading scripts
+docker/    images for training (GPU) and TFLite conversion (CPU)
+docs/      documentation
+data/      datasets (not in the repository)
+work/      prepared data, trained models, results (not in the repository)
+teachers/  per-digit model (v43), used to label the own captures
+```
+
+## Licence
+
+Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT License](LICENSE-MIT), at your
+option.
+
+Unless you state otherwise, any contribution you intentionally submit for inclusion in this work, as
+defined in the Apache-2.0 licence, is dual licensed as above, without any additional terms or
+conditions.
+
+The licence does not cover the datasets, which keep their own terms (see [Data](docs/data.md)), or the
+model in [teachers/](teachers/README.md), which comes from
+[digit_recognizer](https://github.com/nliaudat/digit_recognizer) under Apache-2.0.

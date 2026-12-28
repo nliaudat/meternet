@@ -1,0 +1,11 @@
+# TFLite export, CPU only. Versions as in digit_recognizer/docker/requirements.txt.
+tensorflow==2.20.0
+tf_keras==2.20.1
+onnx2tf==1.28.8
+onnx==1.19.1
+onnx_graphsurgeon
+sng4onnx
+ai-edge-litert
+onnxruntime
+psutil
+numpy<2.3

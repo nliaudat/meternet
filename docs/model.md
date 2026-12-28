@@ -1,0 +1,59 @@
+# How it works
+
+Mechanical meters show their value on a row of wheels. Instead of cutting the row into single digits
+and classifying each, MeterNet reads the whole window in one pass.
+
+## 1. Finder (`tools/finder_box.py`)
+
+Every pixel on the counter votes for its tilt and height; the ends come from a predicted mask, and
+pieces in line with the main one are joined (glare breaks a counter into pieces). It looks at the whole
+photo first, then twice at a level close-up two counter widths wide. The output is a rotated rectangle.
+
+## 2. Up/down check (`tools/updown.py`)
+
+The finder gives the tilt only up to a half turn. A small network looks at the cut and says which end is
+the left one.
+
+## 3. Reader (`tools/model.py`)
+
+```
+window, level, 48 x 320 RGB
+  -> compact inverted-bottleneck convolution backbone
+  -> one light attention block across the width
+  -> 10 learned digit queries, one per possible wheel
+  -> per query: 101 classes
+```
+
+Classes 0-99 are the wheel position in tenths of a digit; class 100 means "no wheel here". Soft labels
+are circular, so 9.9 is close to 0.0.
+
+## Turning positions into digits (`tools/reading.py`)
+
+- A slot holds no wheel only when p(no wheel) is 0.9 or more. Picking the likeliest class instead drops
+  faint or part-way last wheels.
+- A wheel can be part-way only while every wheel after it is a 9 turning over, so the carry starts at
+  the last wheel.
+- The last wheel is rounded down, except within one tenth of the next digit. `--nearest` rounds to the
+  closest digit.
+
+## Confidence
+
+The confidence of a reading is the lowest, over its wheels, of the probability that the wheel stands
+within half a digit of what was read (and of "no wheel" in the next slot). Below 0.7, `read.py` prints
+`check`. It needs no second run.
+
+## Training
+
+- Mix: 15% own captures, 50% public photos, 35% synthetic strips built from single-wheel crops (half
+  of them drawn as a counter with frame, gaps and red decimals).
+- `--loose 0.5`: half of the windows are cut too tall, a bit wide, off centre or turned, to tolerate an
+  imperfect finder.
+- The model kept is the last epoch of 40.
+
+## Labels of the own captures
+
+The device readings are guesses. The v43 per-digit model (whole digits only) re-reads every window, and
+`tools/clean_labels.py` uses the fact that a meter only counts upward, at a limited rate, to correct or
+reject labels. Own windows are therefore marked as coarse in training.
+
+The published results were measured with labels from two older 100-class teachers.

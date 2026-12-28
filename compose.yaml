@@ -1,0 +1,33 @@
+# docker compose build
+# docker compose run --rm meternet python tools/check_teachers.py
+services:
+  meternet:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: meternet:dev
+    volumes:
+      - ./tools:/workspace/tools:ro
+      - ./teachers:/workspace/teachers:ro
+      - ${METERNET_DATA:-./data}:/workspace/data:ro
+      - ./work:/workspace/work
+    shm_size: 8gb
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  # TFLite conversion only (CPU). The profile keeps it out of a plain "docker compose build".
+  tflite:
+    profiles: [tflite]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.tflite
+    image: meternet-tflite:dev
+    network_mode: none
+    volumes:
+      - ./tools:/workspace/tools:ro
+      - ./work:/workspace/work
