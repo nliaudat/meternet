@@ -4,10 +4,11 @@
 
 Trains on the Dryad detection photos (black wheels only) and on the Roboflow photos that show a
 whole meter with every wheel boxed (red ones too), then tests on the Kaggle photos. Copies of
-Kaggle photos are left out of training (tools/find_test_copies.py). Writes work/runs/<run name>/,
+Kaggle photos are left out of training (tools/find_test_copies.py). The digit boxes come from
+labels.jsonl: run tools/unify.py first. Writes work/runs/<run name>/,
 "finder" if none is given.
 """
-import csv, hashlib, json, math, os, sys, time
+import csv, functools, hashlib, json, math, os, sys, time
 from multiprocessing import Pool
 import numpy as np
 import torch
@@ -93,22 +94,34 @@ def hull(points):
 
 
 def full_counters():
-    """(photo, digit boxes) for Roboflow photos of a whole meter with 6 or more wheels boxed."""
+    """(photo, digit boxes, turn) for Roboflow photos of a whole meter with 6 or more wheels boxed.
+
+    The boxes apply to the stored pixels turned clockwise by turn degrees (docs/label_format.md)."""
     copies = p.test_copies()
-    return [(path, [v[1:] for v in d]) for path, d in sorted(p.boxed_photos(p.ROBOFLOW))
-            if len(d) >= 6 and path.replace("\\", "/") not in copies]
+
+    def box(quad):
+        x, y = zip(*quad)
+        return [round(min(x)), round(min(y)), round(max(x)), round(max(y))]
+
+    return sorted((r["path"], [box(d["quad"]) for d in r["digits"]], r["turn"])
+                  for name in p.ROBOFLOW for r in p.records(name)
+                  if len(r["digits"]) >= 6 and "exclude" not in r and r["path"] not in copies)
 
 
+@functools.lru_cache(maxsize=None)
 def cache(name):
-    """Prepared Roboflow photos, named after the list of copies: a new list means a new cut."""
+    """Prepared Roboflow photos, named after the list of copies and the labels: a change means a new cut."""
     here = os.path.dirname(os.path.abspath(__file__))
-    with open(os.path.join(here, "test_copies.txt"), "rb") as f:
-        return f"{name}_{hashlib.md5(f.read().replace(bytes([13]), b'')).hexdigest()[:8]}"
+    digest = hashlib.md5()
+    for file in [os.path.join(here, "test_copies.txt")] + [f"data/train/{s}/labels.jsonl" for s in p.ROBOFLOW]:
+        with open(file, "rb") as f:
+            digest.update(f.read().replace(bytes([13]), b""))
+    return f"{name}_{digest.hexdigest()[:8]}"
 
 
-def full_mask(path, boxes):
+def full_mask(path, boxes, turn):
     """(photo, counter mask) at full size, or None for a tight crop."""
-    im = Image.open(path).convert("RGB")
+    im = p.turned_picture(path, turn)
     wide = max(b[2] for b in boxes) - min(b[0] for b in boxes)
     tall = max(b[3] for b in boxes) - min(b[1] for b in boxes)
     if max(wide / im.width, tall / im.height) >= 0.6:      # tight crop, not a view of the meter

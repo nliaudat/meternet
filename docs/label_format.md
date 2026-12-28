@@ -11,7 +11,7 @@ python tools/unify.py [set ...]
 
 Run it on the host (Docker mounts `data/` read-only); it needs NumPy, Pillow and ONNX Runtime. It draws a
 picture sheet per set in `work/unify/`. `tools/prepare.py` cuts the training and test windows from these
-files.
+files, and `tools/finder.py` takes its boxes from them.
 
 ```json
 {"image": "train/abc.jpg", "size": [640, 640], "turn": 0, "kind": "photo",
@@ -83,4 +83,5 @@ along its corners.
 
 - Pictures whose direction is `unknown` are not trained on.
 - Kaggle and Dryad detection have no wheel boxes, so their direction stays `assumed`.
-- The finder and the up/down network still read the original annotation files.
+- The finder (`tools/finder.py`) takes its digit boxes and `turn` from these files, whatever the direction:
+  it learns where a counter is, not which way it reads.

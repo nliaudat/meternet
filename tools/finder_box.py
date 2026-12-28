@@ -57,9 +57,9 @@ NONE = np.zeros(6)                 # counter present in the photo but its rectan
 
 def full_view(item):
     """Rectangle for one line of the prepared whole photos; None where finder.full_mask gives None."""
-    path, boxes = item
+    path, boxes, turn = item
     with Image.open(path) as im:
-        size = im.size
+        size = im.size[::-1] if turn % 180 else im.size
     x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
     x1, y1 = max(b[2] for b in boxes), max(b[3] for b in boxes)
     if max((x1 - x0) / size[0], (y1 - y0) / size[1]) >= 0.6:

@@ -28,7 +28,7 @@ def source_rect(src):
         got = fb.full_view(item)
         if got is None or got[2] is None:
             return None
-        return (Image.open(item[0]).convert("RGB"), *got[2])
+        return (f.p.turned_picture(item[0], item[2]), *got[2])
     split, name = item
     im = Image.open(f"{f.DET}{split}/{split}_img/{name}").convert("RGB")
     mask = Image.open(f"{f.DET}{split}/{split}_seg_label/{name}").convert("L").resize((f.S, f.S), Image.BILINEAR)
