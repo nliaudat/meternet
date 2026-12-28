@@ -56,9 +56,11 @@ another folder. Then, in this order:
    docker compose run --rm meternet python tools/clean_labels.py
    ```
 
-2. Cut every source into counter windows (`work/prepared/`):
+2. Write every dataset's labels in one format ([Label format](label_format.md)), on the host, not in Docker
+   (NumPy, Pillow, ONNX Runtime), then cut every source into counter windows (`work/prepared/`):
 
    ```
+   python tools/unify.py
    docker compose run --rm meternet python tools/prepare.py
    ```
 

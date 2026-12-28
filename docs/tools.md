@@ -19,7 +19,8 @@ says more.
 | `reread.py` | re-reads every capture with all teachers |
 | `teachers.py` | finds the teacher models (shared code) |
 | `clean_labels.py` | turns the teachers' outputs into labels using time order |
-| `prepare.py` | cuts every source into counter windows |
+| `unify.py` | writes every dataset's labels in one format (run on the host) |
+| `prepare.py` | cuts every source into counter windows, from those labels |
 | `find_test_copies.py` | lists training photos that copy test photos |
 | `dryad_judge.py`, `dryad_clean.py` | find and set aside wrong wheel labels |
 | `dryad_cells.py`, `window_cells.py` | cut windows into single wheels for the older per-digit project |

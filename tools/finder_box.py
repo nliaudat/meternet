@@ -29,33 +29,13 @@ from PIL import Image, ImageOps
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import finder as f
 from reading import bad_outlines
+from geometry import rect_from_boxes
 from model import MeterNet, conv
 
 S = f.S
 
 
 # ---- true rectangles --------------------------------------------------------
-def rect_from_boxes(boxes):
-    """(centre, half-width vector, half-height vector) in pixels, from upright boxes round tilted digits.
-
-    The line through the box centres gives the tilt, their spacing the wheel width w. An upright box
-    round a wheel tilted by a is w cos a + h sin a wide and w sin a + h cos a tall, which gives h.
-    """
-    b = np.array(boxes, float)
-    mid = (b[:, :2] + b[:, 2:]) / 2
-    centre = mid.mean(0)
-    axis = np.linalg.svd(mid - centre, full_matrices=False)[2][0]
-    along = np.sort((mid - centre) @ axis)
-    pitch = float(np.median(np.diff(along)))
-    c, s = np.abs(axis)
-    wide, tall = np.median(b[:, 2] - b[:, 0]), np.median(b[:, 3] - b[:, 1])
-    height = tall * c + wide * s - 2 * pitch * s * c
-    if pitch <= 1 or not 0.7 < height / pitch < 4:              # boxes that do not form a row of wheels
-        return None
-    centre = centre + axis * (along[0] + along[-1]) / 2
-    return centre, axis * (along[-1] - along[0] + pitch) / 2, np.array([-axis[1], axis[0]]) * height / 2
-
-
 def rect_from_mask(y):
     """The same three, in picture units, from the spread of the pixels of a mask."""
     r, c = np.nonzero(np.asarray(y) > 127)

@@ -1,5 +1,7 @@
 """Cut every source down to counter-window images of one size.
 
+The labels come from data/train/<set>/labels.jsonl (tools/unify.py, docs/label_format.md): run that first.
+
 Out, in work/prepared/:
   <split>_x.npy   uint8 (n, 56, 352, 3)  window with a margin; training crops 48x320 from it
   <split>_y.npy   int16 (n, 10)          wheel position 0-99 (tenths), 100 blank, -1 not labelled
@@ -7,14 +9,13 @@ Out, in work/prepared/:
   <split>_c.npy   uint8 (n,)             1 if the label is coarse (whole digits only)
   crops_x.npy / crops_y.npy              single wheels for synthetic strips
 """
-import collections, csv, glob, json, os, re, sys
+import collections, csv, glob, json, os, sys
 from multiprocessing import Pool
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import captures as c
-from reading import bad_outlines, digit, kaggle_digits
+from reading import digit
 
 H, W, SLOTS, BLANK, IGNORE = 56, 352, 10, 100, -1
 MARGIN_X, MARGIN_Y = 0.045, 0.083          # (56-48)/48 / 2 and (352-320)/320 / 2, per side
@@ -29,21 +30,65 @@ def window(im, x0, y0, x1, y1):
     return np.asarray(im.resize((W, H), Image.BILINEAR), np.uint8)
 
 
+def quad_window(im, quad):
+    """The window of a counter given by its corners [top-left, top-right, bottom-right, bottom-left] as read."""
+    tl, tr, br, bl = np.array(quad, float)
+    if tl[1] == tr[1] and tl[0] == bl[0] and tr[0] > tl[0] and bl[1] > tl[1]:        # level and upright
+        return window(im, tl[0], tl[1], tr[0], bl[1])
+    ex, ey = (tr - tl) * MARGIN_X, (bl - tl) * MARGIN_Y
+    tl, tr, br, bl = tl - ex - ey, tr + ex - ey, br + ex + ey, bl - ex + ey
+    size = (max(int(round(np.linalg.norm(tr - tl))), 1), max(int(round(np.linalg.norm(bl - tl))), 1))
+    # straighten at the picture's own scale, then resize, which averages where it shrinks
+    flat = im.transform(size, Image.Transform.QUAD, tuple(np.concatenate([tl, bl, br, tr])), Image.BILINEAR)
+    return np.asarray(flat.resize((W, H), Image.BILINEAR), np.uint8)
+
+
+def turned_picture(path, turn):
+    """The stored pixels turned clockwise, as the coordinates of a label record expect."""
+    with Image.open(path) as im:
+        im = im.convert("RGB")
+    return im.rotate(-turn, expand=True) if turn else im
+
+
 def slots(positions, rest):
     y = np.full(SLOTS, rest, np.int16)
     y[:len(positions)] = positions
     return y
 
 
+# ---- label records -----------------------------------------------------------
+def records(name):
+    """The records of data/train/<name>/labels.jsonl, each with the path of its picture."""
+    file = f"data/train/{name}/labels.jsonl"
+    if not os.path.exists(file):
+        raise SystemExit(f"no {file}: run tools/unify.py (on the host)")
+    with open(file, encoding="utf8") as f:
+        for line in f:
+            r = json.loads(line)
+            r["path"] = f"data/train/{name}/{r['image']}"
+            yield r
+
+
+def usable(r):
+    """A counter whose way up is known, round enough to cut, with nothing said against its values."""
+    k = r["counter"]
+    return bool(k and r["digits"] and k["direction"] != "unknown" and k.get("tight", True)
+                and "exclude" not in r and "doubt" not in r)
+
+
+def cut_one(r):
+    """(window, positions, reading, coarse) of one record; empty slots are blank if the wheel count is known."""
+    x = quad_window(turned_picture(r["path"], r["turn"]), r["counter"]["quad"])
+    pos = [IGNORE if d["value"] is None else d.get("position", 10 * d["value"]) for d in r["digits"]]
+    text = "".join("?" if d["value"] is None else str(d["value"]) for d in r["digits"])
+    return x, slots(pos, BLANK if r["wheels"] else IGNORE), text, 1
+
+
 # ---- own captures ----------------------------------------------------------
-def own_one(row):
-    im, m = c.load(os.path.join(c.ROOT, row["path"].replace("\\", "/")))   # labels may come from Windows
-    dx = round(SHIFT.get(row["batch"], 0.0) * im.width)
-    b = [d["box"] for d in m["digits"]]
-    x = window(im, min(v[0] for v in b) + dx, min(v[1] for v in b),
-               max(v[0] + v[2] for v in b) + dx, max(v[1] + v[3] for v in b))
-    pos = [round(float(p) * 10) % 100 for p in row["positions"].split()]
-    return x, slots(pos, BLANK), row["reading"], 0
+def own_one(item):
+    r, reading = item
+    x, y, _, _ = cut_one(r)
+    return x, y, reading, 0
 
 
 def own_rows():
@@ -55,7 +100,13 @@ def own_rows():
         cut = int(len(m) * 0.9)              # most recent 10% held out
         train += m[:cut]
         val += m[cut:]
-    return train, val
+    found = {r["image"]: r for r in records("real_integra_data_collector")}
+
+    def pair(rows):
+        return [(found[r["path"].replace("\\", "/")], r["reading"]) for r in rows
+                if r["path"].replace("\\", "/") in found]
+
+    return pair(train), pair(val)
 
 
 # ---- box-annotated sets ----------------------------------------------------
@@ -82,162 +133,25 @@ def test_copies():
         return set(f.read().split("\n"))
 
 
-def boxed_rows(skip_copies=True):
-    """(image path, digit string, [x0, y0, x1, y1]) from TensorFlow-style csv annotations.
-
-    Copies of Kaggle test photos (tools/find_test_copies.py) are left out.
-    """
-    out = []
-    copies = test_copies() if skip_copies else set()
-    for path, d in boxed_photos():
-        d.sort(key=lambda v: v[1] + v[3])
-        if not 4 <= len(d) <= SLOTS:
-            continue
-        x0, y0 = min(v[1] for v in d), min(v[2] for v in d)
-        x1, y1 = max(v[3] for v in d), max(v[4] for v in d)
-        h = np.median([v[4] - v[2] for v in d])
-        if x1 - x0 < 2 * (y1 - y0) or y1 - y0 > 1.8 * h:    # vertical or strongly tilted
-            continue
-        if path.replace("\\", "/") in copies:
-            continue
-        out.append((path, "".join(v[0] for v in d), [x0, y0, x1, y1]))
-    return out
-
-
-def boxed_one(row):
-    path, text, box = row
-    x = window(Image.open(path).convert("RGB"), *box)
-    # Where every wheel is labelled, the empty slots are blank, so the model learns where to stop.
-    # lquintero07 boxes only the black wheels, and some short Roboflow readings miss one.
-    complete = "lquintero07" not in path and len(text) >= 6
-    return x, slots([10 * int(ch) for ch in text], BLANK if complete else IGNORE), text, 1
+def boxed_rows():
+    """Records of the box-annotated photos with 4 to 10 wheels, without the copies of Kaggle test photos."""
+    copies = test_copies()
+    return [r for name in ROBOFLOW + ("lquintero07",) for r in records(name)
+            if usable(r) and 4 <= len(r["digits"]) <= SLOTS and r["path"] not in copies]
 
 
 # ---- tests on unseen meters ------------------------------------------------
-def test_item(x, text):
-    return x, np.full(SLOTS, IGNORE, np.int16), text, 1
+def test_item(item):
+    x, _, text, coarse = item
+    return x, np.full(SLOTS, IGNORE, np.int16), text, coarse
 
 
-def kaggle():
-    d, misplaced = "data/train/kaggle_toloka/", bad_outlines()
-    for r in csv.DictReader(open(d + "data.csv", encoding="utf8")):
-        if r["photo_name"] in misplaced:
-            continue
-        pts = json.loads(r["location"].replace("'", '"'))["data"]
-        # the outlines refer to the upright picture, so apply the EXIF rotation first
-        im = ImageOps.exif_transpose(Image.open(d + "images/" + r["photo_name"])).convert("RGB")
-        xs, ys = [p["x"] * im.width for p in pts], [p["y"] * im.height for p in pts]
-        if max(ys) - min(ys) > max(xs) - min(xs):            # counter lies on its side: not handled
-            continue
-        yield test_item(window(im, min(xs), min(ys), max(xs), max(ys)), r["value"])
-
-
-def scut():
-    d = "data/train/scut_wmn/"
-    for lab, folder in (("easy_samples_labels.txt", "easy_samples"),
-                        ("difficult_samples_test_labels.txt", "difficult_samples")):
-        for line in open(d + lab, encoding="utf8"):
-            if not line.strip():
-                continue
-            name, text = line.split()
-            path = os.path.join(d, folder, name)
-            if os.path.exists(path):
-                im = Image.open(path).convert("RGB")
-                yield test_item(window(im, 0, 0, im.width, im.height), text)
-
-
-def ufpr():
-    """UFPR-AMR counter crops with their 5-digit reading (research licence).
-
-    Read from extracted_digits/ (extract_parquet.py writes it): <reading>.jpg, or <reading>_<row>.jpg.
-    LCD and unreadable windows (tools/ufpr_lcd_rows.csv, marked by eye) are left out: not wheels.
-    """
-    here = os.path.dirname(os.path.abspath(__file__))
-    with open(os.path.join(here, "ufpr_lcd_rows.csv"), encoding="utf8") as f:
-        lcd = {(r["split"], r["file"]) for r in csv.DictReader(f)}
-    files = sorted(glob.glob("data/train/UFPR-AMR/extracted_digits/*/*.jpg"))
-    if not files:
-        raise SystemExit("no images in data/train/UFPR-AMR/extracted_digits: run extract_parquet.py there")
-    for path in files:
-        split, name = os.path.basename(os.path.dirname(path)), os.path.basename(path)
-        if (split, name) in lcd:
-            continue
-        text = name[:-4].split("_")[0].zfill(5)             # the reading lost its leading zeros
-        im = Image.open(path).convert("RGB")
-        yield window(im, 0, 0, im.width, im.height), slots([10 * int(ch) for ch in text], BLANK), text, 1
-
-
-def scut_train():
-    d = "data/train/scut_wmn/"
-    for line in open(d + "difficult_samples_train_labels.txt", encoding="utf8"):
-        if not line.strip():
-            continue
-        name, text = line.split()
-        path = d + "difficult_samples/" + name
-        if os.path.exists(path):
-            im = Image.open(path).convert("RGB")
-            yield window(im, 0, 0, im.width, im.height), slots([10 * int(ch) for ch in text], BLANK), text, 1
-
-
-def wmeter(split):
-    """Counter windows of WMeter5K. In a window's code, v marks a wheel between two digits.
-
-    The reading takes the lower digit. For the last wheel its first decimal tells how far it has turned,
-    so from .7 the label is the next number, as in labels_10.txt (reading.digit).
-    """
-    d = "data/train/WMeter5K/"
-    for line in open(d + f"label_{split}.txt", encoding="utf8").read().splitlines():
-        name, entries, reading = line.split("\t")
-        for e in entries.strip(";").split(";"):
-            quad, code = e.rsplit("/", 1)
-            n = len(code.replace("v", ""))
-            if len(code) <= 2 or n < 4:
-                continue
-            q = np.array(list(map(int, quad.split(","))), float).reshape(4, 2)
-            tl, tr, br, bl = q
-            size = (int(np.linalg.norm(tr - tl)), int(np.linalg.norm(bl - tl)))
-            if size[0] < size[1]:
-                continue
-            im = Image.open(d + "images/" + os.path.basename(name)).convert("RGB")
-            flat = im.transform(size, Image.QUAD, tuple(np.concatenate([tl, bl, br, tr])), Image.BILINEAR)
-            whole, _, frac = reading.partition(".")
-            number = int(whole) + (code.endswith("v") and frac[:1] >= "7")
-            yield test_item(window(flat, 0, 0, *size), str(number).zfill(n)[-n:])
+def of_split(name, split, under=""):
+    return [r for r in records(name) if usable(r) and r.get("split") == split and r["image"].startswith(under)]
 
 
 def dryad(digits, split):
-    """Dryad word-wheel windows (doi:10.5061/dryad.7d7wm3860), turned upright.
-
-    The "reversed" column is right except in the 5-digit training set, where it is random. There
-    the orientation comes from tools/dryad_orientation.csv (a model read each image both ways and
-    the label chose); images it could not settle are left out.
-
-    Training windows with a wrong label (tools/dryad_bad_windows.csv) are left out too.
-    """
-    d = "data/train/dryad_wordwheel/"
-    base = f"{d}recognition/recognition_{digits}-digit/{split}/"
-    labels = f"{base}{digits}-digit_{split}_rec_label_CSV.csv"
-    studied = digits == 5 and split == "train"
-    if studied:
-        labels = d + "revised_recognition_5-digit_train_label/5-digit_train_rec_label_CSV.csv"
-        here = os.path.dirname(os.path.abspath(__file__))
-        turns = {r["file"]: r["turn_by_label"] == "1"
-                 for r in csv.DictReader(open(os.path.join(here, "dryad_orientation.csv"), encoding="utf8"))
-                 if r["digits"] == "5" and r["split"] == "train" and r["sure"] == "1"}
-    bad = set()
-    if split == "train":
-        here = os.path.dirname(os.path.abspath(__file__))
-        with open(os.path.join(here, "dryad_bad_windows.csv"), encoding="utf8") as f:
-            bad = {r["file"] for r in csv.DictReader(f) if r["digits"] == str(digits)}
-    for row in csv.reader(open(labels, encoding="utf-8-sig")):
-        name, text = row[0], row[1]
-        if len(text) != digits or name in bad or (studied and name not in turns):
-            continue
-        im = Image.open(f"{base}{digits}-digit_{split}_img/{name}").convert("RGB")
-        if turns[name] if studied else row[2] == "1":
-            im = im.rotate(180)
-        # the window shows only the labelled wheels, so the other slots are blank
-        yield window(im, 0, 0, im.width, im.height), slots([10 * int(ch) for ch in text], BLANK), text, 1
+    return of_split("dryad_wordwheel", split, f"recognition/recognition_{digits}-digit/")
 
 
 # ---- badger-55 (one meter, fixed camera) -------------------------------------
@@ -255,25 +169,6 @@ def view(im):
     g = np.asarray(im.crop(BADGER_VIEW).convert("L"), np.float32)
     g = np.abs(np.diff(g, axis=1, prepend=g[:, :1])) + np.abs(np.diff(g, axis=0, prepend=g[:1]))
     return np.fft.rfft2(g - g.mean())
-
-
-def badger():
-    """(window, positions, reading, 1) of every full frame, cut where the camera then stood; ? = not checked."""
-    rows = sorted(csv.DictReader(open(BADGER + "captures.csv", encoding="utf8")), key=lambda r: r["captured_at"])
-    first = view(Image.open(BADGER + rows[0]["file"]))
-    for r in rows:
-        im = Image.open(BADGER + r["file"]).convert("RGB")
-        h, w = BADGER_VIEW[3] - BADGER_VIEW[1], BADGER_VIEW[2] - BADGER_VIEW[0]
-        corr = np.fft.irfft2(view(im) * np.conj(first), (h, w))
-        dy, dx = np.unravel_index(corr.argmax(), corr.shape)
-        dy, dx = (dy + h // 2) % h - h // 2, (dx + w // 2) % w - w // 2
-        x0, y0, x1, y1 = BADGER_BOX
-        digits = [badger_digit(a, d) for a, d in zip(json.loads(r["thetas_deg"]), json.loads(r["digits"]))]
-        # only wheels a person checked: those taken from the meter's radio are sometimes wrong
-        known = json.loads(r["truth_known"])
-        yield (window(im, x0 + dx, y0 + dy, x1 + dx, y1 + dy),
-               slots([10 * d if k else IGNORE for d, k in zip(digits, known)], BLANK),
-               "".join(str(d) if k else "?" for d, k in zip(digits, known)), 1)
 
 
 def badger_crops():
@@ -352,34 +247,30 @@ def save(name, items, total):
 
 def public_train(pool, boxed):
     """All other meters used for training, in one split."""
-    items = list(pool.imap(boxed_one, boxed, chunksize=16))
-    # one group per photograph: Roboflow exports extra copies as <name>.rf.<hash>.jpg
-    groups = [os.path.basename(path).split(".rf.")[0] + " " + text for path, text, _ in boxed]
-    for source, part in (("ufpr", ufpr()), ("scut", scut_train())):
-        for item in part:
-            groups.append(f"{source} {len(items)}")
-            items.append(item)
-    for x, _, text, _ in wmeter("shuffle"):        # both splits (tools/shuffle_wmeter.py)
-        groups.append(f"wmeter {len(items)}")
-        items.append((x, slots([10 * int(ch) for ch in text], BLANK), text, 1))
-    for digits in (5, 6):
-        for item in dryad(digits, "train"):
-            groups.append(f"dryad {len(items)}")
-            items.append(item)
+    # the group says what must stay on one side of train.py's split: copies of a photograph, a badger day
+    groups, todo = [r["group"] for r in boxed], list(boxed)
     # the former test sets are trained on too; train.py holds its own split out (train.held)
-    for value in kaggle():                      # the value names the first wheels only
-        x, _, text, _ = value
-        groups.append(f"kaggle {len(items)}")
-        items.append((x, slots([10 * int(ch) for ch in kaggle_digits(text)], IGNORE), kaggle_digits(text), 1))
-    for x, _, text, _ in scut():
-        groups.append(f"scut {len(items)}")
-        items.append((x, slots([10 * int(ch) for ch in text], BLANK), text, 1))
-    days = sorted(r["captured_at"] for r in csv.DictReader(open(BADGER + "captures.csv", encoding="utf8")))
-    for day, item in zip(days, badger()):       # one meter: a day counts like one photograph
-        groups.append(f"badger {day[:10]}")
-        items.append(item)
-    save("public_train", items, len(items))
+    for source, part in (("ufpr", [r for r in records("UFPR-AMR") if usable(r)]),
+                         ("scut", of_split("scut_wmn", "train") + of_split("scut_wmn", "test")),
+                         ("wmeter", [r for r in records("WMeter5K") if usable(r)]),
+                         ("dryad", dryad(5, "train") + dryad(6, "train")),
+                         ("kaggle", [r for r in records("kaggle_toloka") if usable(r)]),
+                         ("badger", [r for r in records("badger55") if usable(r)])):
+        groups += [r["group"] if r["group"].startswith(source) else f"{source} {r['group']}" for r in part]
+        todo += part
+    save("public_train", pool.imap(cut_one, todo, chunksize=16), len(todo))
     np.save(f"{OUT}/public_train_g.npy", np.array(groups))
+
+
+def save_tests(pool):
+    kaggle = [r for r in records("kaggle_toloka") if usable(r)]
+    for name, part in (("test_scut", of_split("scut_wmn", "test")), ("test_wmeter", of_split("WMeter5K", "val")),
+                       ("test_dryad5", dryad(5, "test")), ("test_dryad6", dryad(6, "test"))):
+        save(name, map(test_item, pool.imap(cut_one, part, chunksize=16)), len(part))
+    # the Kaggle reading is the whole value, not only the wheels it names
+    read = (test_item((x, y, r["reading"], c))
+            for r, (x, y, _, c) in zip(kaggle, pool.imap(cut_one, kaggle, chunksize=4)))
+    save("test_kaggle", read, len(kaggle))
 
 
 if __name__ == "__main__":
@@ -390,16 +281,12 @@ if __name__ == "__main__":
             save_crops(pool)
         sys.exit()
     boxed = boxed_rows()
-    with Pool(6) as pool:
+    with Pool(8) as pool:
         if not others_only:
             train, val = own_rows()
             save("own_train", pool.imap(own_one, train, chunksize=16), len(train))
             save("own_recent", pool.imap(own_one, val, chunksize=16), len(val))
         public_train(pool, boxed)
+        save_tests(pool)
         if not others_only:
             save_crops(pool)
-    save("test_kaggle", kaggle(), 2000)
-    save("test_scut", scut(), 7000)
-    save("test_wmeter", wmeter("val"), 1200)
-    save("test_dryad5", dryad(5, "test"), 2000)
-    save("test_dryad6", dryad(6, "test"), 400)
