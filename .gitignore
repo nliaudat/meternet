@@ -1,5 +1,7 @@
 data/
 work/
+digits/
+.env
 __pycache__/
 PLAN.md
 CLAUDE.md

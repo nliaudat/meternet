@@ -46,7 +46,7 @@ def upright(model, im, rect, device="cuda"):
 def main():
     torch.manual_seed(0)
     g = np.load(f"{t.DATA}/public_train_g.npy")
-    public = t.load("public_train")[0][~np.char.startswith(g, "ufpr ")]
+    public = t.load("public_train")[0][np.array([not t.held(k) for k in g])]
     own = t.load("own_train")[0]
     public, own = (torch.from_numpy(a).permute(0, 3, 1, 2) for a in (public, own))
     model = UpDown().cuda()

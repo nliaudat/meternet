@@ -1,12 +1,14 @@
-"""MeterNet: window (3, 48, 320) in [0, 1] -> (10 slots, 101 classes).
+"""MeterNet: window (3, 48, 320) in [0, 1] -> (10 slots, 11 classes).
 
-Classes 0-99 are wheel positions in tenths of a digit; 100 is "no wheel here".
+Classes 0-9 are digits; 10 is "no wheel here". Weights trained before 2026-12-29 have 101 classes
+(wheel positions in tenths, then "no wheel") and still load.
 """
 import math
 import torch
 from torch import nn
 
-SLOTS, CLASSES = 10, 101
+SLOTS, CLASSES = 10, 11
+BLANK = CLASSES - 1
 
 
 def conv(cin, cout, k=3, stride=1, groups=1, act=True):
@@ -99,6 +101,14 @@ class MeterNet(nn.Module):
         self.backbone = Backbone(width)
         d = self.backbone.dim
         self.head = AttentionHead(d) if head == "attention" else ConvHead(d)
+
+    def load_state_dict(self, state, *args, **kwargs):
+        classes, old = len(state["head.out.bias"]), self.head.out
+        if classes != len(old.bias):                          # weights with another number of classes
+            new = nn.Linear(old.in_features, classes) if isinstance(old, nn.Linear) \
+                else nn.Conv1d(old.in_channels, classes, 1)
+            self.head.out = new.to(old.weight.device).train(self.training)
+        return super().load_state_dict(state, *args, **kwargs)
 
     def forward(self, x):
         return self.head(self.backbone(x))

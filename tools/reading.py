@@ -30,6 +30,12 @@ def decode(pos, slack=1):
     return "".join(map(str, d))
 
 
+def digit(tenths):
+    """The whole digit a wheel position counts as, by the labels_10.txt rule of digit_recognizer:
+    from .7 of the way it is the next digit. Takes a number or an array."""
+    return (tenths + 3) // 10 % 10
+
+
 def kaggle_digits(value):
     """Digits the photo must show: 5 black wheels, then the decimals given. 35.580999999999996 is 35.581."""
     whole, _, frac = str(round(float(value), 3)).partition(".")

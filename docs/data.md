@@ -11,12 +11,9 @@ The licences below are what the downloaded copies state, or what was noted when 
 | folder | source | licence |
 |---|---|---|
 | `train/real_integra_data_collector` | the author's own captures, 120,621 windows from two meters | private, not published |
-| `train/roboflow` | Roboflow Universe projects, listed below | CC BY 4.0 and MIT |
+| `train/d1_640x480`, `d3_1024x1024`, `d5_640x640`, `d7`, `pwa.v1i.tensorflow`, `water-meter-detection.v1i.tensorflow` | Roboflow Universe projects, listed below | CC BY 4.0 and MIT |
 | `train/lquintero07` | [water-meter-test](https://universe.roboflow.com/lquintero07/water-meter-test) | MIT |
 | `train/dryad_wordwheel` | [doi:10.5061/dryad.7d7wm3860](https://datadryad.org/dataset/doi:10.5061/dryad.7d7wm3860), detection and recognition parts, with the label patch | Dryad publishes under CC0; check the record |
-| `train/Tenth-of-step-of-a-meter-digit` | [haverland/Tenth-of-step-of-a-meter-digit](https://github.com/haverland/Tenth-of-step-of-a-meter-digit) | not recorded |
-| `train/real_integra`, `train/GWF_watermeter` | single-wheel crops from the older per-digit project | not recorded |
-| `train/real_integra_bad_predictions`, `train/failed_predictions_100` | hard single wheels from the same project | private |
 
 Roboflow projects:
 [dataset5](https://universe.roboflow.com/new-workspace-2wuu1/dataset5-6kpye),
@@ -28,23 +25,61 @@ Roboflow projects:
 [digital meter water](https://universe.roboflow.com/seeed-studio-dbk14/digital-meter-water) (MIT; skipped
 by the code, as these are not wheels).
 
-## Test, and partly training
+Two later downloads are not kept, because their photos were already
+held (compared by name and picture on 2026-12-28):
+[water-meter-yfzw4](https://universe.roboflow.com/water-meter-yfzw4/water-meter-dataset) v3 (4 new photos of
+8,978) and [unilogic](https://universe.roboflow.com/unilogic/ocr-meter-reading) v2 (none), both CC BY 4.0.
 
-| folder | source | licence | use |
+## Single wheels
+
+The single-wheel crops behind the synthetic strips are not under `data/`. They are the `datasets/` folder of
+[nliaudat/digit_recognizer](https://github.com/nliaudat/digit_recognizer), read only. Clone it and put its
+path in a file `.env` next to `compose.yaml` (not committed):
+
+```
+METERNET_DIGITS=C:/path/to/digit_recognizer/datasets
+```
+
+Every folder's `labels_10.txt` (digits 0-9) is used; a folder with only `labels_100.txt` is converted by the
+same rule, from .7 of the way the next digit. Every labelled image counts the same: hand-collected wheels, hard cases, their `static_augmentation*` copies,
+and wheels cut from the training splits of SCUT-WMN, the Dryad set and UFPR-AMR.
+`python tools/prepare.py --crops-only` rebuilds them. Licences are those of each set in that repository;
+**UFPR-AMR is for non-commercial research only.**
+
+Models trained before 2026-12-29 used five of these sets, labelled by file name.
+
+WMeter5K windows follow the same .7 rule for their last wheel since 2026-12-29: 167 of the 920 training and
+39 of the 235 test labels moved to the next digit. WMeter5K scores from before are not comparable.
+
+## The split
+
+All sets are under `data/train/`; the split is made by the training code, not by folders. `train.held` keeps
+one photograph in ten (for badger-55, one day in ten) out of the reader and up/down training, chosen from
+its name, and `train.py` scores the reader on them at the end (`public_held`). The newest 10% of the own
+captures (`own_recent`) and the two Dryad test sets are held out too.
+
+The single-wheel crops are not split: some come from the same meters as held-out windows.
+
+`prepare.py` still writes `test_kaggle`, `test_scut` and `test_wmeter`, and other scripts still score them,
+but nine tenths of those are trained on: their scores show memory, not accuracy. The published weights and
+the figures in `results.md` date from before this.
+
+| folder | source | licence | what trains |
 |---|---|---|---|
-| `test/kaggle_toloka` | [Yandex Toloka water meters](https://www.kaggle.com/datasets/tapakah68/yandextoloka-water-meters-dataset) | CC BY-NC-ND 4.0 | test only |
-| `test/scut_wmn` | [SCUT-WMN](https://github.com/HCIILAB/Water-Meter-Number-DataSet) | not recorded | **its training split is trained on**; the rest is test |
-| `test/wmeter5k/WMeter5K` | WMeter5K | none stated; treated as private use only | **its training split is trained on**; the rest is test |
-| `test/badger55` | badger-55 | CC BY 4.0 | copied for testing; `prepare.py` does not use it |
+| `train/kaggle_toloka` | [Yandex Toloka water meters](https://www.kaggle.com/datasets/tapakah68/yandextoloka-water-meters-dataset) | CC BY-NC-ND 4.0 | the labelled wheels of each window |
+| `train/scut_wmn` | [SCUT-WMN](https://github.com/HCIILAB/Water-Meter-Number-DataSet) | not recorded | all windows |
+| `train/WMeter5K` | WMeter5K | none stated | all windows, from `label_shuffle.txt` (`python tools/shuffle_wmeter.py`) |
+| `train/badger55` | badger-55 | CC BY 4.0 | the full frames, and the single-wheel crops |
+| `train/UFPR-AMR` | UFPR-AMR | non-commercial | counter windows, from `extracted_digits/` |
 
-## Research only
+`UFPR-AMR/extracted_digits` holds the same 2,000 windows as JPEG files, named by their reading (plus the row number on repeats), so they can
+be looked at; training and `tools/window_cells.py` read these, not the parquet files.
 
-| folder | source | licence |
-|---|---|---|
-| `research_only/UFPR-AMR` | UFPR-AMR | non-commercial |
+badger-55 is one meter seen by one camera. Its frames are cut at a fixed place, moved to follow the camera,
+and labelled only on the wheels a person checked (`truth_known`), from the wheel angle by the .7 rule. The
+digits the dataset took from the meter's radio are sometimes wrong, so those wheels are left unlabelled.
 
-`prepare.py` puts UFPR-AMR windows into the training file, and the default `v2` mix leaves them out. The
-first training runs (mix `v1`) did train on them.
+The finder does not train on badger-55, SCUT-WMN, WMeter5K or the Kaggle photos.
 
 ## Before using trained weights
 

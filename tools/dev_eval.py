@@ -57,7 +57,7 @@ def main():
         out = []
         for i, q in enumerate(t.wheels(torch.from_numpy(p), sure)):
             if count and len(q) < count[i]:                   # too few: take the best position in each slot
-                q = p[i, :count[i], :100].argmax(-1).tolist()
+                q = (p[i, :count[i], :-1].argmax(-1) * (100 // (p.shape[-1] - 1))).tolist()
             out.append(nearest(q))
         return out
 

@@ -65,10 +65,14 @@ class MeterReader:
 def confidence(prob, n):
     """Lowest, over the n wheels read, of the chance that the wheel stands within half a digit of where it
     was read; and of "no wheel" in the slot after the last one. prob: (slots, classes)."""
-    top = prob[:n, :100].argmax(-1)
-    far = (torch.arange(100, device=prob.device) - top[:, None]) % 100
-    near = (prob[:n, :100] * ((far <= 5) | (far >= 95))).sum(-1).tolist()
-    return min(near + prob[n:n + 1, 100].tolist())
+    blank = prob.shape[-1] - 1
+    if blank == 100:                                          # positions: within half a digit of the best
+        top = prob[:n, :100].argmax(-1)
+        far = (torch.arange(100, device=prob.device) - top[:, None]) % 100
+        near = (prob[:n, :100] * ((far <= 5) | (far >= 95))).sum(-1).tolist()
+    else:
+        near = prob[:n, :blank].amax(-1).tolist()
+    return min(near + prob[n:n + 1, blank].tolist())
 
 
 def photos(paths):

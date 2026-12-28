@@ -411,7 +411,7 @@ def kaggle(final):
     here = os.path.dirname(os.path.abspath(__file__))
     with open(os.path.join(here, "kaggle_clean.txt"), encoding="utf8") as h:
         clean = set(h.read().split())
-    d = "data/test/kaggle_toloka/"
+    d = "data/train/kaggle_toloka/"
     with open(d + "data.csv", encoding="utf8") as h:
         rows = [r for r in csv.DictReader(h) if (r["photo_name"] in clean) == final]
     for r in rows:

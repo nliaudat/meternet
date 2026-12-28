@@ -95,7 +95,7 @@ def hull(points):
 def full_counters():
     """(photo, digit boxes) for Roboflow photos of a whole meter with 6 or more wheels boxed."""
     copies = p.test_copies()
-    return [(path, [v[1:] for v in d]) for path, d in sorted(p.boxed_photos(["roboflow/*"]))
+    return [(path, [v[1:] for v in d]) for path, d in sorted(p.boxed_photos(p.ROBOFLOW))
             if len(d) >= 6 and path.replace("\\", "/") not in copies]
 
 
@@ -257,7 +257,7 @@ def cut(im, rect):
 # ---- Kaggle, end to end ----------------------------------------------------
 def kaggle_rows():
     """All photos of the Kaggle test. The test_kaggle split leaves out those with a misplaced outline."""
-    d = "data/test/kaggle_toloka/"
+    d = "data/train/kaggle_toloka/"
     for r in csv.DictReader(open(d + "data.csv", encoding="utf8")):
         pts = json.loads(r["location"].replace("'", '"'))["data"]
         im = ImageOps.exif_transpose(Image.open(d + "images/" + r["photo_name"])).convert("RGB")

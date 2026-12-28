@@ -1,13 +1,13 @@
 """Train MeterNet on work/prepared/.  python tools/train.py --head attention"""
-import argparse, json, math, os, random, sys, time
+import argparse, json, math, os, random, sys, time, zlib
 import numpy as np
 import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, Dataset
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from model import MeterNet, SLOTS
-from reading import BLANK_SURE, decode, nearest, right
+from model import MeterNet, SLOTS, BLANK, CLASSES
+from reading import digit, BLANK_SURE, decode, nearest, right
 
 DATA = "work/prepared"
 H, W = 56, 352                       # stored window; the network sees 48 x 320
@@ -16,6 +16,32 @@ MIXES = {"v1": {OWN: 0.40, PUBLIC: 0.25, SYNTH: 0.35},
          # v2: pick a reading (own) or a photograph (public) first, then one of its images, so
          # repeats do not dominate; no UFPR (electricity meters).
          "v2": {OWN: 0.15, PUBLIC: 0.50, SYNTH: 0.35}}
+
+
+def held(key):
+    """The split: one photograph (for badger-55, one day) in ten is never trained on. Decided by its name."""
+    return zlib.crc32(str(key).encode()) % 10 == 0
+
+
+def held_score(model, device):
+    """Labelled wheels read right in the held-out public windows, per source."""
+    x, y, _, _ = load("public_train")
+    keys = np.load(f"{DATA}/public_train_g.npy")
+    idx = [i for i, k in enumerate(keys) if held(k)]
+    out = {}
+    for i, read in zip(idx, predictions(model, x[idx], device)):
+        source = str(keys[i]).split()[0]
+        if source not in ("ufpr", "scut", "wmeter", "dryad", "kaggle", "badger"):
+            source = "boxed"                                  # Roboflow and lquintero07 photographs
+        known = [(j, v) for j, v in enumerate(y[i]) if 0 <= v < BLANK]
+        right_ = sum(j < len(read) and read[j] == str(v) for j, v in known)
+        complete = (y[i] >= 0).all()                          # then the number of wheels is known too
+        s = out.setdefault(source, [0, 0, 0, 0])
+        s[0] += right_ == len(known) and (not complete or len(read) == len(known))
+        s[1] += 1
+        s[2] += right_
+        s[3] += len(known)
+    return {k: {"whole": round(a / n, 4), "n": n, "digit": round(d / max(m, 1), 4)} for k, (a, n, d, m) in sorted(out.items())}
 
 
 def grouped(keys, skip=None):
@@ -31,7 +57,12 @@ def grouped(keys, skip=None):
 def load(name):
     y = np.load(f"{DATA}/{name}_y.npy")
     x = np.array(np.load(f"{DATA}/{name}_x.npy", mmap_mode="r")[:len(y)])
-    return x, y, np.load(f"{DATA}/{name}_s.npy"), np.load(f"{DATA}/{name}_c.npy")
+    s = np.load(f"{DATA}/{name}_s.npy")
+    # work/prepared keeps wheel positions in tenths (100: no wheel, -1: not labelled); the model reads digits
+    y = np.where(y == 100, BLANK, np.where(y < 0, y, digit(y))).astype(np.int16)
+    if name.startswith("own"):                 # the reading follows the same rule as the labels
+        s = np.array(["".join(str(v) for v in row if 0 <= v < BLANK) for row in y])
+    return x, y, s, np.load(f"{DATA}/{name}_c.npy")
 
 
 def recolour(crop, paper, ink):
@@ -56,32 +87,19 @@ def red():
 
 
 class Mixed(Dataset):
-    def __init__(self, length, mix, meter=0.5, last_range=False, hard=0.0):
-        self.hard = hard
+    def __init__(self, length, mix, meter=0.5):
         self.meter = meter                                    # share of synthetic strips drawn as a counter
         self.own, self.public = load("own_train"), load("public_train")
         self.mix, self.groups = MIXES[mix], None
+        keys = np.load(f"{DATA}/public_train_g.npy")
+        self.rows = [i for i, k in enumerate(keys) if not held(k)]          # public windows trained on
         if mix == "v2":
             self.groups = {OWN: grouped(self.own[2]),
-                           PUBLIC: grouped(np.load(f"{DATA}/public_train_g.npy"), skip="ufpr ")}
+                           PUBLIC: [g for g in grouped(keys) if not held(keys[g[0]])]}
             print("own readings", len(self.groups[OWN]), " public photographs", len(self.groups[PUBLIC]), flush=True)
-        if last_range:                                        # 2: labelled by the lower-digit rule
-            g = np.load(f"{DATA}/public_train_g.npy")
-            lower = np.char.startswith(g, "scut ") | np.char.startswith(g, "ufpr ")
-            self.public[3][lower] = 2
         self.crops_x = np.load(f"{DATA}/crops_x.npy")
         self.crops_y = np.load(f"{DATA}/crops_y.npy")
-        if hard:                                              # wheels standing between two digits
-            tenth = self.crops_y % 10
-            self.partway = np.flatnonzero((tenth >= 2) & (tenth <= 8))
-            print("part-way wheel crops", len(self.partway), "of", len(self.crops_y), flush=True)
         self.length = length
-
-    def wheel(self, last):
-        """Index of a random single-wheel crop; with --hard the last wheel is more often part-way."""
-        if self.hard and last and random.random() < 0.5:
-            return int(random.choice(self.partway))
-        return random.randrange(len(self.crops_y))
 
     def __len__(self):
         return self.length
@@ -96,9 +114,9 @@ class Mixed(Dataset):
         wheel_h = random.randint(36, 52)
         top = (H - wheel_h) // 2
         gain = np.random.uniform(0.6, 1.3, 3)          # one light source for the whole strip
-        y = np.full(SLOTS, 100, np.int16)
+        y = np.full(SLOTS, BLANK, np.int16)
         for i in range(n):
-            j = self.wheel(i == n - 1)
+            j = random.randrange(len(self.crops_y))
             crop = torch.from_numpy(self.crops_x[j].copy()).permute(2, 0, 1)[None].float()
             crop = F.interpolate(crop, (wheel_h, wheel_w), mode="bilinear", align_corners=False)
             left = int(16 + i * pitch + (pitch - wheel_w) / 2 + random.uniform(-2, 2))
@@ -126,9 +144,9 @@ class Mixed(Dataset):
         red_paper = random.random() < 0.3                                    # white digits on red wheels
         accent = red()
         shade = 1 - random.uniform(0, 0.5) * np.linspace(-1, 1, wheel_h)[:, None, None] ** 2  # round wheel
-        y = np.full(SLOTS, 100, np.int16)
+        y = np.full(SLOTS, BLANK, np.int16)
         for i in range(n):
-            j = self.wheel(i == n - 1)
+            j = random.randrange(len(self.crops_y))
             crop = torch.from_numpy(self.crops_x[j].copy()).permute(2, 0, 1)[None].float()
             crop = F.interpolate(crop, (wheel_h, wheel_w), mode="bilinear", align_corners=False)
             is_red = i >= n - decimals
@@ -159,7 +177,8 @@ class Mixed(Dataset):
             img, y, coarse = self.counter() if random.random() < self.meter else self.strip()
         else:
             x, ys, _, k = self.own if source == OWN else self.public
-            i = random.choice(random.choice(self.groups[source])) if self.groups else random.randrange(len(ys))
+            i = random.choice(random.choice(self.groups[source])) if self.groups else \
+                random.choice(self.rows) if source == PUBLIC else random.randrange(len(ys))
             img, y, coarse = x[i].copy(), ys[i].copy(), k[i]
         return torch.from_numpy(img).permute(2, 0, 1), torch.from_numpy(y).long(), source, int(coarse)
 
@@ -251,7 +270,7 @@ def fade_last(x, y, p):
     Only where every slot is labelled, so that the number of wheels, and with it the place of the
     last one, is known.
     """
-    n = ((y >= 0) & (y < 100)).sum(1)
+    n = ((y >= 0) & (y < BLANK)).sum(1)
     pick = (torch.rand(len(x), device=x.device) < p) & (y >= 0).all(1) & (n > 0)
     if not pick.any():
         return x
@@ -295,44 +314,37 @@ def glare(x, p):
 def teacher_probs(teachers, x):
     """Mean of the teachers' class probabilities, (n, slots, classes)."""
     with torch.no_grad():
-        return sum(t(x).float().softmax(-1) for t in teachers) / len(teachers)
+        return sum(ten_classes(t(x).float().softmax(-1)) for t in teachers) / len(teachers)
 
 
-def soft_targets(y, coarse):
-    """Positions are circular: 9.9 is next to 0.0."""
-    cls = torch.arange(100, device=y.device)
-    d = (cls - y.clamp(0, 99).unsqueeze(-1)).abs()
-    d = torch.minimum(d, 100 - d).float()
-    sigma = torch.where(coarse.bool(), 3.5, 1.5).view(-1, 1, 1)
-    t = torch.exp(-0.5 * (d / sigma) ** 2)
-    t = torch.cat([t / t.sum(-1, keepdim=True), torch.zeros(*y.shape, 1, device=y.device)], -1)
-    blank = F.one_hot(torch.full_like(y, 100), 101).float()
-    return torch.where((y == 100).unsqueeze(-1), blank, t)
+def ten_classes(p):
+    """101-class probabilities summed into the 11 classes; 11-class ones pass unchanged."""
+    if p.shape[-1] == CLASSES:
+        return p
+    tens = p[..., :100].roll(3, -1).unflatten(-1, (10, 10)).sum(-1)          # reading.digit's rule
+    return torch.cat([tens, p[..., 100:]], -1)
 
 
-def loss_fn(logits, y, coarse):
+def loss_fn(logits, y, coarse=None):
+    """Cross entropy over the labelled slots."""
+    assert logits.shape[-1] == CLASSES, "these weights do not have the 11 classes of the labels"
     known = y >= 0
-    logp = F.log_softmax(logits.float(), -1)
-    per = -(soft_targets(y, coarse) * logp).sum(-1)
-    if (coarse == 2).any():
-        # lower-digit rule: a last wheel labelled 3 stands anywhere from 3.0 to 3.9
-        wheel = (y >= 0) & (y < 100)
-        last = wheel & (wheel.flip(1).cumsum(1).flip(1) == 1) & (coarse == 2)[:, None]
-        digit = torch.logsumexp(logp[..., :100].unflatten(-1, (10, 10)), -1)
-        per = torch.where(last, -digit.gather(-1, (y.clamp(0, 99) // 10).unsqueeze(-1)).squeeze(-1), per)
+    per = F.cross_entropy(logits.float().flatten(0, 1), y.clamp(min=0).flatten(), reduction="none").view(y.shape)
     return (per * known).sum() / known.sum().clamp(min=1)
 
 
 def wheels(prob, sure=BLANK_SURE):
-    """Wheel positions of each window, from class probabilities (n, slots, 101).
+    """Wheel positions of each window, in tenths, from class probabilities (n, slots, 11 or 101).
 
     Reading stops at the first slot whose blank probability reaches `sure`. A slot before that takes
     its likeliest position, even where blank is the likeliest class. sure=None stops at the first
     slot where blank is the likeliest class (the rule up to 2026-12-27).
     """
-    empty = prob.argmax(-1) == 100 if sure is None else prob[..., 100] >= sure
+    blank = prob.shape[-1] - 1
+    empty = prob.argmax(-1) == blank if sure is None else prob[..., blank] >= sure
     count = (empty.long().cumsum(1) == 0).sum(1)
-    return [row[:n] for row, n in zip(prob[..., :100].argmax(-1).tolist(), count.tolist())]
+    step = 100 // blank                         # a digit class d is the position d.0
+    return [[p * step for p in row[:n]] for row, n in zip(prob[..., :blank].argmax(-1).tolist(), count.tolist())]
 
 
 def predictions(model, x, device, rule=decode):
@@ -379,10 +391,8 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--meter", type=float, default=0.5,
                     help="share of synthetic windows drawn as a counter with frame and red decimals")
-    ap.add_argument("--last-range", action="store_true",
-                    help="SCUT and UFPR last wheels: accept d.0 to d.9 for label d (not trained with yet)")
     ap.add_argument("--hard", type=float, default=0.0,
-                    help="share of windows given a faint last wheel, and share given glare; part-way last wheels too")
+                    help="share of windows given a faint last wheel, and share given glare")
     ap.add_argument("--distil", type=float, default=0.0,
                     help="weight of the teachers' averaged output in the loss")
     ap.add_argument("--teachers", default="attention_red,attention_red_s1,attention_red_s2,"
@@ -396,7 +406,7 @@ def main():
     out = f"work/runs/{args.name or args.head}"
     os.makedirs(out, exist_ok=True)
 
-    data = Mixed(args.steps * args.batch, args.mix, args.meter, args.last_range, args.hard)
+    data = Mixed(args.steps * args.batch, args.mix, args.meter)
     loader = DataLoader(data, args.batch, num_workers=args.workers, pin_memory=device == "cuda",
                         persistent_workers=args.workers > 0, drop_last=True,
                         worker_init_fn=lambda i: (random.seed(torch.initial_seed()),
@@ -466,9 +476,11 @@ def main():
     # The final epoch is the model. own_recent is only two meters, so picking the best epoch on it
     # can keep an early one that has not learned to read other meters.
     results = {"parameters": params}
-    for name in ("own_recent", "test_kaggle", "test_scut", "test_wmeter", "test_dryad5", "test_dryad6"):
+    results["public_held"] = held_score(model, device)
+    print("public_held", results["public_held"], flush=True)
+    for name in ("own_recent", "test_dryad5", "test_dryad6"):          # the other test_* sets are trained on
         x, _, s, _ = load(name)
-        results[name] = score(name, predictions(model, x, device, nearest if name == "test_kaggle" else decode), s)
+        results[name] = score(name, predictions(model, x, device), s)
         print(name, results[name], flush=True)
     with open(f"{out}/results.json", "w") as f:
         json.dump(results, f, indent=2)

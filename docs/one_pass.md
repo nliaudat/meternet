@@ -87,15 +87,16 @@ Licences and class lists as shown on the Roboflow pages on 2026-12-28.
 | [pwa](https://universe.roboflow.com/pwa/pwa) | 4,767 | 0-9 | yes: 9,158 files from 4,767 source photos |
 | [karavasilis](https://universe.roboflow.com/nikolaos-karavasilis-jtga1/water-meter-detection-acmux) | 8,899 | 0-9, number border | very likely: the trung17 copy has 8,899 images and the same classes |
 | [watermeter-jvlgr](https://universe.roboflow.com/watermeter-jvlgr/utility-meter-reading-dataset-for-automatic-reading-yolo) | 1,943 | 0-9, red, black, white, Reading Digit | very likely: the iitcnr copy has 1,943 |
-| [water-meter-yfzw4](https://universe.roboflow.com/water-meter-yfzw4/water-meter-dataset) | 8,978 | 0-9, number border | probably mostly: same classes as the 8,899 set; not compared |
-| [unilogic](https://universe.roboflow.com/unilogic/ocr-meter-reading) | 5,492 | 0-9 | no; overlap with ours unknown |
+| [water-meter-yfzw4](https://universe.roboflow.com/water-meter-yfzw4/water-meter-dataset) | 8,978 | 0-9, number border | yes: 8,974 of its 8,978 photos (checked) |
+| [unilogic](https://universe.roboflow.com/unilogic/ocr-meter-reading) | 5,492 | 0-9 | yes: all 2,596 source photos (checked) |
 
 All five are CC BY 4.0. "Very likely" rests on counts and classes, not on comparing pixels.
 
-- Worth downloading: **unilogic**, then yfzw4 to see what the extra images are. Downloading needs a
-  Roboflow sign-in. Export as "TensorFlow Object Detection" to match `prepare.boxed_photos`.
-- Run `tools/find_test_copies.py` on anything added before training on it: these sets have carried copies
-  of Kaggle test photos.
+- **None of them adds data.** yfzw4 (v3) and unilogic (v2) were downloaded and compared with what we hold,
+  by file name and by picture: 4 new photos in yfzw4, none in unilogic, and the digits agree on every
+  shared name. They are not kept.
+- Both hold copies of Kaggle test photos. Run `tools/find_test_copies.py` on anything added before
+  training on it.
 - The page's mAP (unilogic: 96.2% mAP@50) is per box on its own split. It is not the share of whole
   readings right, and not comparable with our figures.
 - Only photos with a box on every wheel can teach a detector where a reading ends. SCUT-WMN, WMeter5K

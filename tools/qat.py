@@ -127,7 +127,7 @@ def main():
                     executor.register_quantize_delegate(config=cfg, delegator=delegators[cfg])
     print("trained tensors", len(params), "values", sum(p.numel() for p in params), flush=True)
 
-    loader = DataLoader(t.Mixed(args.steps * args.batch, "v2", 0.5, False, 0.0), args.batch, num_workers=3,
+    loader = DataLoader(t.Mixed(args.steps * args.batch, "v2", 0.5), args.batch, num_workers=3,
                         pin_memory=True, drop_last=True,
                         worker_init_fn=lambda i: np.random.seed(torch.initial_seed() % 2**32))
     opt = torch.optim.Adam(params, args.lr)
