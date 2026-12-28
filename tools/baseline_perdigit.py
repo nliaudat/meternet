@@ -8,6 +8,7 @@ import numpy as np, onnxruntime as ort
 from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from reading import decode, nearest, right
+import teachers
 
 
 def read(session, window, n, rule=decode):
@@ -16,10 +17,10 @@ def read(session, window, n, rule=decode):
     x = np.stack([np.asarray(content.crop((round(i * pitch), 0, round((i + 1) * pitch), 48))
                              .resize((20, 32), Image.BILINEAR), np.float32).transpose(2, 0, 1)
                   for i in range(n)]) / 255
-    return rule([10 * int(p) for p in session.run(None, {"input": x})[0].argmax(1)])   # digit -> tenths
+    return rule([int(p) for p in session.run(None, {"input": x})[0].argmax(1)])
 
 
-s = ort.InferenceSession("teachers/digit_recognizer_v43.onnx")
+s = ort.InferenceSession(teachers.BEST)
 results = {}
 for name in ("own_recent", "test_kaggle", "test_scut", "test_wmeter", "test_dryad5", "test_dryad6"):
     truth = np.load(f"work/prepared/{name}_s.npy")

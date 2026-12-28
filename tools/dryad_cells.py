@@ -3,13 +3,15 @@
 For the old per-digit project: python tools/dryad_cells.py <output folder>
 Dryad labels whole digits, so there are no tenth positions and no labels_100 file.
 The last wheel is left out (often between two digits, labelled by another rule).
-Also writes work/dryad_cells_disagree.png, the wheels the v43 model disputes most.
+Also writes work/dryad_cells_disagree.png, the wheels the teacher model disputes most.
 """
 import csv, random, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import numpy as np, onnxruntime as ort
 from PIL import Image, ImageDraw
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import teachers
 
 root = Path(__file__).resolve().parents[1]
 data = root / "data/train/dryad_wordwheel"
@@ -69,24 +71,28 @@ random.shuffle(lines)
     "10 CLASSES ONLY. Labels are whole digits: do not generate labels_100 for this folder.\n"
     "Built by D:\\meternet\\tools\\dryad_cells.py\n", encoding="utf-8", newline="\r\n")
 
-s = ort.InferenceSession(str(root / "teachers/digit_recognizer_v43.onnx"))
+s = ort.InferenceSession(str(root / teachers.BEST))
 x = np.stack([np.asarray(c.resize((20, 32), Image.BILINEAR), np.float32).transpose(2, 0, 1) for c in cells]) / 255
 ys = np.concatenate([s.run(None, {"input": x[i:i + 512]})[0] for i in range(0, len(x), 512)])
-disputed = []
+disputed, slips = [], 0
 for k, (w, y) in enumerate(zip(wheels, ys)):
     p = int(y.argmax())
-    if p != w[4]:
+    if abs((p / 10 - w[4] + 5) % 10 - 5) > 0.75:
+        if p == w[4]:                          # the teacher answering with a 10-class index
+            slips += 1
+            continue
         prob = y if y.min() >= 0 and abs(y.sum() - 1) < 1e-3 else np.exp(y - y.max()) / np.exp(y - y.max()).sum()
-        disputed.append((float(prob[p]), p, k))
+        disputed.append((float(prob[p]), p / 10, k))
 disputed.sort(reverse=True)
 
 sheet = Image.new("RGB", (20 * 90, 10 * 80), "white")
 for j, (_, p, k) in enumerate(disputed[:200]):
     x0, y0 = j % 20 * 90, j // 20 * 80
     sheet.paste(cells[k], (x0 + 25, y0))
-    ImageDraw.Draw(sheet).text((x0 + 8, y0 + 64), f"label {wheels[k][4]} v43 {p}", fill="black")
+    ImageDraw.Draw(sheet).text((x0 + 8, y0 + 64), f"label {wheels[k][4]} the teacher {p}", fill="black")
 sheet.save(root / "work/dryad_cells_disagree.png")
 
 print("cells", len(wheels), "zero cap", cap)
 print("per class", [sum(w[4] == d for w in wheels) for d in range(10)])
-print("v43 disagrees:", len(disputed), f"({len(disputed) / len(wheels):.1%})")
+print("the teacher index slips:", slips)
+print("the teacher disagrees by more than 0.75:", len(disputed), f"({len(disputed) / len(wheels):.1%})")

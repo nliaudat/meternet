@@ -47,8 +47,8 @@ unchanged: you need your own captures in the same format, or you have to edit `t
 Fetch the datasets into `data/` first ([Data](data.md)). `METERNET_DATA` can point the container at
 another folder. Then, in this order:
 
-1. Label the own captures (needs the [teacher model](../teachers/README.md) in `teachers/`;
-   `tools/check_teachers.py` checks it):
+1. Label the own captures (needs the [teacher models](../teachers/README.md) in `teachers/`;
+   `tools/check_teachers.py` compares them):
 
    ```
    docker compose run --rm meternet python tools/reread.py

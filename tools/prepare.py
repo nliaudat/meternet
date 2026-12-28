@@ -42,7 +42,7 @@ def own_one(row):
     x = window(im, min(v[0] for v in b) + dx, min(v[1] for v in b),
                max(v[0] + v[2] for v in b) + dx, max(v[1] + v[3] for v in b))
     pos = [round(float(p) * 10) % 100 for p in row["positions"].split()]
-    return x, slots(pos, BLANK), row["reading"], 1       # coarse: the teacher reads whole digits
+    return x, slots(pos, BLANK), row["reading"], 0
 
 
 def own_rows():

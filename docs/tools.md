@@ -15,9 +15,10 @@ says more.
 | script | does |
 |---|---|
 | `captures.py` | loads the own captures (shared code) |
-| `check_teachers.py` | checks the teacher model's preprocessing |
-| `reread.py` | re-reads every capture with the teacher |
-| `clean_labels.py` | turns the teacher's outputs into labels using time order |
+| `check_teachers.py` | compares all teachers and checks their preprocessing |
+| `reread.py` | re-reads every capture with all teachers |
+| `teachers.py` | finds the teacher models (shared code) |
+| `clean_labels.py` | turns the teachers' outputs into labels using time order |
 | `prepare.py` | cuts every source into counter windows |
 | `find_test_copies.py` | lists training photos that copy test photos |
 | `dryad_judge.py`, `dryad_clean.py` | find and set aside wrong wheel labels |

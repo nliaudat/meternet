@@ -52,8 +52,9 @@ within half a digit of what was read (and of "no wheel" in the next slot). Below
 
 ## Labels of the own captures
 
-The device readings are guesses. The v43 per-digit model (whole digits only) re-reads every window, and
+The device readings are guesses. Several per-digit [teacher models](../teachers/README.md) re-read every
+window (100-class ones for the label, 10-class ones as a cross-check), and
 `tools/clean_labels.py` uses the fact that a meter only counts upward, at a limited rate, to correct or
-reject labels. Own windows are therefore marked as coarse in training.
+reject labels.
 
-The published results were measured with labels from two older 100-class teachers.
+The published results were measured with labels from two earlier 100-class teachers.

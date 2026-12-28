@@ -2,8 +2,8 @@
 
 All figures are the share of **whole readings** exactly right, for models trained after copies of
 Kaggle test photos were removed from the training data (2026-12-27). These models learned from own-capture
-labels made by two older 100-class teachers. The scripts now use the 10-class v43, and no model has been
-trained or scored with its labels yet.
+labels made by two earlier 100-class teachers. The scripts now use a different set of
+[teachers](../teachers/README.md), and no model has been trained or scored with their labels yet.
 
 ## Final test (2026-12-27)
 

@@ -73,7 +73,7 @@ docker/    images for training (GPU) and TFLite conversion (CPU)
 docs/      documentation
 data/      datasets (not in the repository)
 work/      prepared data, trained models, results (not in the repository)
-teachers/  per-digit model (v43), used to label the own captures
+teachers/  per-digit models (100 and 10 classes), used to label the own captures
 ```
 
 ## Licence
@@ -86,5 +86,5 @@ defined in the Apache-2.0 licence, is dual licensed as above, without any additi
 conditions.
 
 The licence does not cover the datasets, which keep their own terms (see [Data](docs/data.md)), or the
-model in [teachers/](teachers/README.md), which comes from
+models in [teachers/](teachers/README.md), which come from
 [digit_recognizer](https://github.com/nliaudat/digit_recognizer) under Apache-2.0.

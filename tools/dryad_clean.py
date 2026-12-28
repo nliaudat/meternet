@@ -3,7 +3,7 @@
 python tools/dryad_clean.py <wheel folder> [name] [lower]   (as given to dryad_judge.py)
 wrong:  flagged by dryad_judge.py
 window: the other wheels of a window with two or more flagged
-unsure: the judge and v43 both fail to back the label, but not surely enough to flag
+unsure: the judge and the teacher both fail to back the label, but not surely enough to flag
 """
 import csv, shutil, sys
 from collections import Counter
@@ -25,8 +25,10 @@ with open(root / f"work/{tag}_judge.csv", encoding="utf-8") as f:
 flags = Counter(window(r["file"]) for r in rows if r["flag"] == "1")
 moved = {}
 for r in rows:
-    y, v = int(r["label"]), int(r["v43"])
-    backs = v == y or (lower and (y + 1) % 10 in (v, int(r["judge"])))
+    y, v = int(r["label"]), round(float(r["teacher"]) * 10)
+    diff = (v / 10 - y + 5) % 10 - 5
+    backs = -0.75 <= diff <= (1.25 if lower else 0.75) or v == y
+    backs = backs or (lower and int(r["judge"]) == (y + 1) % 10)
     if r["flag"] == "1":
         moved[r["file"]] = "wrong"
     elif flags[window(r["file"])] >= 2:

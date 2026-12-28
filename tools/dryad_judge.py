@@ -4,7 +4,7 @@ python tools/dryad_judge.py <wheel folder> <trusted folder with labels_10.txt> [
 name (default dryad) names the output files. lower: the folder follows the lower-digit rule, so
 reading the next digit up (a half-turned wheel) is never held against a label.
 Five small classifiers, each scoring the windows it did not train on. A wheel is flagged when the
-classifier is sure of another digit and the v43 model does not back the label.
+classifier is sure of another digit and the teacher model does not back the label.
 Writes work/<name>_judge.csv (every wheel) and two sheets of examples.
 """
 import csv, os, random, sys, zlib
@@ -12,6 +12,8 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import teachers
 
 root = Path(__file__).resolve().parents[1]
 FOLDS, EPOCHS, SURE = 5, 8, 0.9
@@ -88,15 +90,17 @@ def main():
             prob[fold_of == k] = p
     judge = prob.argmax(1)
 
-    s = ort.InferenceSession(str(root / "teachers/digit_recognizer_v43.onnx"))
+    s = ort.InferenceSession(str(root / teachers.BEST))
     a = x.astype(np.float32) / 255
     v = np.concatenate([s.run(None, {"input": a[i:i + 512]})[0].argmax(1) for i in range(0, len(a), 512)])
-    backs = v == y
+    # the teacher backs the label if within 0.75 of it, or if it answered with a 10-class index
+    diff = (v / 10 - y + 5) % 10 - 5
+    backs = ((diff >= -0.75) & (diff <= (1.25 if lower else 0.75))) | (v == y)
     if lower:
-        backs |= (v == (y + 1) % 10) | (judge == (y + 1) % 10)
+        backs |= judge == (y + 1) % 10
 
     rows = [{"file": n, "label": int(y[i]), "judge": int(judge[i]), "p_judge": round(float(prob[i].max()), 3),
-             "p_label": round(float(prob[i, y[i]]), 3), "v43": int(v[i]),
+             "p_label": round(float(prob[i, y[i]]), 3), "teacher": int(v[i]) / 10,
              "flag": int(judge[i] != y[i] and prob[i].max() >= SURE and not backs[i])}
             for i, n in enumerate(names)]
     with open(root / f"work/{tag}_judge.csv", "w", newline="", encoding="utf-8") as f:
