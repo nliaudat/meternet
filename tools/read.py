@@ -22,8 +22,17 @@ import finder as f, finder_box as fb, train as t, updown
 from model import MeterNet
 from reading import decode, nearest
 
-FINDER = "work/runs/finder_clean_s2/last.pt"        # picked on the tuning photos (work/final/dev.json)
-READER = "work/runs/attention_clean_s1/last.pt"     # the best of the three there
+
+
+def trained(run, published):
+    """Your own training run if there is one, else the published weights in models/."""
+    own = f"work/runs/{run}/last.pt"
+    return own if os.path.exists(own) else f"models/{published}.pt"
+
+
+FINDER = trained("finder_clean_s2", "finder")          # picked on the tuning photos (work/final/dev.json)
+READER = trained("attention_clean_s1", "reader")       # the best of the three there
+UPDOWN = trained("updown", "updown")
 SURE = 0.7                                          # below this a reading is flagged (work/confidence/)
 KINDS = (".jpg", ".jpeg", ".png", ".bmp", ".webp")
 
@@ -33,7 +42,7 @@ class MeterReader:
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.finder = fb.BoxFinder().to(self.device).eval()
         self.finder.load_state_dict(torch.load(finder, map_location=self.device))
-        self.updown = updown.load(self.device)
+        self.updown = updown.load(self.device, UPDOWN)
         self.reader = MeterNet("attention", 1.0).to(self.device).eval()
         self.reader.load_state_dict(torch.load(reader, weights_only=False, map_location=self.device)["model"])
 

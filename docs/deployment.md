@@ -1,7 +1,7 @@
 # Deployment
 
 **Nothing here has run on a chip.** ESP32-S3 is the assumed target. There is no firmware in this
-repository.
+repository. Ready-made exports of all three networks are in [models/](../models/README.md).
 
 ## ESP-DL
 

@@ -9,6 +9,7 @@ services:
     volumes:
       - ./tools:/workspace/tools:ro
       - ./teachers:/workspace/teachers:ro
+      - ./models:/workspace/models:ro
       - ${METERNET_DATA:-./data}:/workspace/data:ro
       - ./work:/workspace/work
     shm_size: 8gb

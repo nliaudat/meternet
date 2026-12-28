@@ -16,8 +16,8 @@ photo -> counter finder -> up/down check -> reader -> "00123456" (+ "check" if u
 The number of wheels is not configured: the reader works it out (up to 10).
 
 **Status: research project.** The models run on a PC. ESP-DL (`.espdl`) and TensorFlow Lite exports
-exist, but **nothing has been run or timed on a chip**. Trained weights and training data are not part
-of this repository.
+exist, but **nothing has been run or timed on a chip**. The trained models are in [models/](models/README.md);
+the training data is not part of this repository.
 
 ## Accuracy
 
@@ -43,8 +43,8 @@ MIT/Apache licences of this repository do not cover this image.
 
 ## Quick start
 
-Needs Docker with an NVIDIA GPU, and trained models in `work/runs/`
-(see [Getting started](docs/getting-started.md)).
+Needs Docker with an NVIDIA GPU. The published [models](models/README.md) are used unless you have trained
+your own (see [Getting started](docs/getting-started.md)).
 
 ```
 docker compose build
@@ -73,6 +73,7 @@ docker/    images for training (GPU) and TFLite conversion (CPU)
 docs/      documentation
 data/      datasets (not in the repository)
 work/      prepared data, trained models, results (not in the repository)
+models/    trained finder, up/down and reader (PyTorch, ONNX, TFLite, ESP-DL)
 teachers/  per-digit models (100 and 10 classes), used to label the own captures
 ```
 

@@ -29,9 +29,9 @@ class UpDown(nn.Module):
         return self.net(x * 2 - 1)[:, 0]
 
 
-def load(device="cuda"):
+def load(device="cuda", path=f"{OUT}/last.pt"):
     m = UpDown().to(device).eval()
-    m.load_state_dict(torch.load(f"{OUT}/last.pt", map_location=device))
+    m.load_state_dict(torch.load(path, map_location=device))
     return m
 
 

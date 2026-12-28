@@ -11,9 +11,10 @@ docker compose build
 
 ## Read photos
 
-`tools/read.py` needs three trained models, which are not in the repository:
+`tools/read.py` needs three models. It takes your own training run if there is one, and otherwise the
+published weights in [models/](../models/README.md).
 
-| model | default path | made by |
+| model | your own run | made by |
 |---|---|---|
 | finder | `work/runs/finder_clean_s2/last.pt` | `tools/finder_box.py` |
 | up/down | `work/runs/updown/last.pt` | `tools/updown.py` |
