@@ -8,6 +8,7 @@ says more.
 | script | does |
 |---|---|
 | `read.py` | photo to reading |
+| `demo.py` | draws the sample sheet in the README from 5 random Kaggle test photos |
 
 ## Data and labels
 
