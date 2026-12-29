@@ -325,6 +325,15 @@ def ten_classes(p):
     return torch.cat([tens, p[..., 100:]], -1)
 
 
+def ten_logits(logits):
+    """ten_classes for logits: log-probabilities of the 11 classes, safe where a probability underflows."""
+    if logits.shape[-1] == CLASSES:
+        return logits
+    p = logits.float().log_softmax(-1)
+    tens = p[..., :100].roll(3, -1).unflatten(-1, (10, 10)).logsumexp(-1)
+    return torch.cat([tens, p[..., 100:]], -1)
+
+
 def loss_fn(logits, y, coarse=None):
     """Cross entropy over the labelled slots."""
     assert logits.shape[-1] == CLASSES, "these weights do not have the 11 classes of the labels"

@@ -1,6 +1,6 @@
 """Merge WMeter5K's label_train.txt and label_val.txt into label_shuffle.txt, the file trained on.
 
-    python tools/shuffle_wmeter.py        (on the host: the container mounts data read-only)
+    python tools/shuffle_wmeter.py        (on the host or in Docker)
 
 The two splits do not overlap. train.py holds its own split out (train.held).
 """

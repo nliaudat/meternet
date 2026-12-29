@@ -61,7 +61,7 @@ def records(name):
     """The records of data/train/<name>/labels.jsonl, each with the path of its picture."""
     file = f"data/train/{name}/labels.jsonl"
     if not os.path.exists(file):
-        raise SystemExit(f"no {file}: run tools/unify.py (on the host)")
+        raise SystemExit(f"no {file}: run tools/unify.py")
     with open(file, encoding="utf8") as f:
         for line in f:
             r = json.loads(line)

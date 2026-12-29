@@ -1,7 +1,7 @@
 """Save every labelled wheel of data/train/ as a picture of its own, to train a single-digit model on.
 
     python tools/check_labels.py                 (first: it lists the labels the teachers reject)
-    python tools/export_wheels.py [set ...]      (on the host: data is read-only in Docker)
+    python tools/export_wheels.py [set ...]      (on the host or in Docker)
 
 Out, in data/digits/<set>/, the layout of the digit_recognizer datasets:
   images/<picture>_<wheel>.png   20 x 32 RGB, straightened and turned the way the counter reads

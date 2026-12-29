@@ -138,8 +138,8 @@ def main():
         x, y = t.swap_wheels(x, y, source)
         x = t.augment(x, True, 0.0, 0.5)
         with torch.no_grad():
-            target = real(x).softmax(-1)
-        logits = executor.forward_with_gradient(x * 2 - 1)[0]
+            target = t.ten_classes(real(x).softmax(-1))         # older readers have 101 classes
+        logits = t.ten_logits(executor.forward_with_gradient(x * 2 - 1)[0])
         loss = 0.5 * t.loss_fn(logits, y, coarse) - 0.5 * (target * F.log_softmax(logits, -1)).sum(-1).mean()
         opt.zero_grad(set_to_none=True)
         loss.backward()

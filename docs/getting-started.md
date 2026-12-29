@@ -56,11 +56,10 @@ another folder. Then, in this order:
    docker compose run --rm meternet python tools/clean_labels.py
    ```
 
-2. Write every dataset's labels in one format ([Label format](label_format.md)), on the host, not in Docker
-   (NumPy, Pillow, ONNX Runtime), then cut every source into counter windows (`work/prepared/`):
+2. Write every dataset's labels in one format ([Label format](label_format.md)), then cut every source into counter windows (`work/prepared/`):
 
    ```
-   python tools/unify.py
+   docker compose run --rm meternet python tools/unify.py
    docker compose run --rm meternet python tools/prepare.py
    ```
 
@@ -91,4 +90,4 @@ another folder. Then, in this order:
 
 `train.py --head conv` trains the plain convolution reader instead of the attention one.
 
-Outputs go to `work/`. The scripts never write to `data/`.
+Outputs go to `work/`. The original files in `data/` are never changed; `unify.py` writes `labels.jsonl` next to them.

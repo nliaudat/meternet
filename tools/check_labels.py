@@ -120,6 +120,9 @@ def main():
     for path in sorted(glob.glob(f"{OUT}/*.json")):
         with open(path, encoding="utf8") as f:
             results.append(json.load(f))
+    if not results:
+        print("no results: no summary written", flush=True)
+        return
     with open(f"{OUT}/summary.csv", "w", newline="", encoding="utf8") as f:
         w = csv.DictWriter(f, fieldnames=list(results[0]))
         w.writeheader()

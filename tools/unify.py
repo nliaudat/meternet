@@ -1,6 +1,6 @@
 """Write every dataset's labels in one format: data/train/<set>/labels.jsonl (docs/label_format.md).
 
-    python tools/unify.py [set ...]        (on the host, from the project folder: data is read-only in Docker)
+    python tools/unify.py [set ...]        (on the host or in Docker, from the project folder)
 
 The original files are only read. Each set also gets a picture sheet in work/unify/, to check by eye.
 Where only boxes say how a counter lies, the digit model MODEL decides which way up it reads.

@@ -9,7 +9,7 @@ original files stay as they are; `tools/unify.py` writes these from them, and ca
 python tools/unify.py [set ...]
 ```
 
-Run it on the host (Docker mounts `data/` read-only); it needs NumPy, Pillow and ONNX Runtime. It draws a
+Run it on the host or in Docker; on the host it needs NumPy, Pillow and ONNX Runtime. It draws a
 picture sheet per set in `work/unify/`. `tools/prepare.py` cuts the training and test windows from these
 files, and `tools/finder.py` takes its boxes from them.
 
