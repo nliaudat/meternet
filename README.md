@@ -26,6 +26,9 @@ the training data: **68.0%** (mean of three training seeds: 60, 75, 69%). With t
 drawn by hand instead of found: 74.3%. With so few photos the 95% range is about 9 points either way.
 More test sets, int8 figures and known limits: [docs/results.md](docs/results.md).
 
+The reader now in `models/` is a later, digit-only one without this test: see
+[models/README.md](models/README.md).
+
 ## Sample
 
 Five Kaggle test photos picked at random (fixed seed) from those with no copy found in the training
