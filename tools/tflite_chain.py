@@ -45,7 +45,9 @@ def main():
     model = read.MeterReader(device="cpu")
     d = f"{OUT}/serve_{kind}"
     if kind == "uint8":
+        ends = model.finder.ends
         model.finder, model.updown, model.reader = (served(n, d) for n in ("finder", "updown", "reader"))
+        model.finder.ends = ends                        # finder_box.locate and read.py ask for it
     bad = bad_outlines()
     photos = [p for p in fb.kaggle(False) if p[0] not in bad][::3]
     res = {"n": len(photos)}

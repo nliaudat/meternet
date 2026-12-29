@@ -15,7 +15,7 @@ Pictures are RGB, channels first for ONNX.
 
 | network | input (height x width) | output |
 |---|---|---|
-| reader | 48 x 320, the level counter cut | logits, 10 slots x 101 classes |
+| reader | 48 x 320, the level counter cut | logits, 10 slots x 101 classes (10 x 11 once retrained) |
 | finder | 256 x 256, the photo | mask and box maps; turned into a rectangle by `tools/finder_box.py` |
 | up/down | 48 x 320 | one number; above 0 means upside down |
 

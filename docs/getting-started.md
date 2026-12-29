@@ -56,9 +56,10 @@ another folder. Then, in this order:
    docker compose run --rm meternet python tools/clean_labels.py
    ```
 
-2. Cut every source into counter windows (`work/prepared/`):
+2. Write every dataset's labels in one format ([Label format](label_format.md)), then cut every source into counter windows (`work/prepared/`):
 
    ```
+   docker compose run --rm meternet python tools/unify.py
    docker compose run --rm meternet python tools/prepare.py
    ```
 
@@ -75,6 +76,9 @@ another folder. Then, in this order:
    docker compose run --rm meternet python tools/finder_box.py train finder_clean_s2 --seed 2 --longer 1.6 --shine 0.3
    ```
 
+   `finder.py` ends by scoring its finder on the Kaggle test photos. The readings are scored only if the
+   reader of step 3 is there; the box overlap is reported either way.
+
 5. Train the up/down network:
 
    ```
@@ -86,4 +90,4 @@ another folder. Then, in this order:
 
 `train.py --head conv` trains the plain convolution reader instead of the attention one.
 
-Outputs go to `work/`. The scripts never write to `data/`.
+Outputs go to `work/`. The original files in `data/` are never changed; `unify.py` writes `labels.jsonl` next to them.

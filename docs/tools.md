@@ -16,10 +16,13 @@ says more.
 |---|---|
 | `captures.py` | loads the own captures (shared code) |
 | `check_teachers.py` | compares all teachers and checks their preprocessing |
+| `check_labels.py` | compares the labelled wheels of every set under `data/train/` with the 10-class teachers |
+| `export_wheels.py` | saves those wheels as single-digit sets in `data/digits/`, after `check_labels.py` |
 | `reread.py` | re-reads every capture with all teachers |
 | `teachers.py` | finds the teacher models (shared code) |
 | `clean_labels.py` | turns the teachers' outputs into labels using time order |
-| `prepare.py` | cuts every source into counter windows |
+| `unify.py` | writes every dataset's labels in one format |
+| `prepare.py` | cuts every source into counter windows, from those labels |
 | `find_test_copies.py` | lists training photos that copy test photos |
 | `dryad_judge.py`, `dryad_clean.py` | find and set aside wrong wheel labels |
 | `dryad_cells.py`, `window_cells.py` | cut windows into single wheels for the older per-digit project |
@@ -45,6 +48,7 @@ says more.
 | `quantize.py` | int8 export for ESP-DL |
 | `qat.py` | quantization-aware training (experimental; needs files from earlier work in `work/`) |
 | `tflite_data.py`, `tflite_export.py`, `tflite_chain.py` | TensorFlow Lite export and checks |
+| `tflite_reader.py` | the reader as a uint8 `.tflite` for the ESP32 firmware, with test vectors |
 
 ## Lists kept with the code
 

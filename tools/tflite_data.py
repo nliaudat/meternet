@@ -111,8 +111,7 @@ def prepare(only_models=False):
     assert gap < 1e-4, f"ReaderOut differs from the reader by {gap}"
     export(ReaderOut(reader), (48, 320), "reader", ["digits"])
     export(UpDownOut(ud.load("cpu")), (48, 320), "updown", ["down"])
-    model = fb.BoxFinder()
-    model.load_state_dict(torch.load(FINDER, map_location="cpu"))
+    model = fb.load(FINDER, "cpu")
     export(FinderOut(model), (256, 256), "finder", ["heat", "box"])
     if only_models:
         return
@@ -192,11 +191,10 @@ def finder(kind):
         return out
 
     if kind == "torch":
-        net = fb.BoxFinder()
-        net.load_state_dict(torch.load(FINDER, map_location="cpu"))
-        net.to(device).eval()
+        net = fb.load(FINDER, device)
     else:
         net = lite
+        net.ends = fb.load(FINDER, "cpu").ends          # finder_box.locate asks for it
     reader = t.MeterNet("attention", 1.0).to(device).eval()
     reader.load_state_dict(torch.load(f"{READER}/last.pt", weights_only=False)["model"])
     bad = bad_outlines()

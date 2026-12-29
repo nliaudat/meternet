@@ -40,8 +40,7 @@ KINDS = (".jpg", ".jpeg", ".png", ".bmp", ".webp")
 class MeterReader:
     def __init__(self, finder=FINDER, reader=READER, device=None):
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        self.finder = fb.BoxFinder().to(self.device).eval()
-        self.finder.load_state_dict(torch.load(finder, map_location=self.device))
+        self.finder = fb.load(finder, self.device)
         self.updown = updown.load(self.device, UPDOWN)
         self.reader = MeterNet("attention", 1.0).to(self.device).eval()
         self.reader.load_state_dict(torch.load(reader, weights_only=False, map_location=self.device)["model"])
@@ -54,7 +53,9 @@ class MeterReader:
         rect = fb.find(self.finder, im, self.device)
         if rect is None:
             return None, 0.0, None
-        strip = np.array(f.cut(im, updown.upright(self.updown, im, rect, self.device)))          # a copy torch may write to
+        if not self.finder.ends:                            # a finder trained with --ends already knows
+            rect = updown.upright(self.updown, im, rect, self.device)
+        strip = np.array(f.cut(im, rect))                   # a copy torch may write to
         with torch.no_grad():
             x = t.augment(torch.from_numpy(strip)[None].permute(0, 3, 1, 2).to(self.device), False)
             prob = self.reader(x).float().softmax(-1)
@@ -65,10 +66,14 @@ class MeterReader:
 def confidence(prob, n):
     """Lowest, over the n wheels read, of the chance that the wheel stands within half a digit of where it
     was read; and of "no wheel" in the slot after the last one. prob: (slots, classes)."""
-    top = prob[:n, :100].argmax(-1)
-    far = (torch.arange(100, device=prob.device) - top[:, None]) % 100
-    near = (prob[:n, :100] * ((far <= 5) | (far >= 95))).sum(-1).tolist()
-    return min(near + prob[n:n + 1, 100].tolist())
+    blank = prob.shape[-1] - 1
+    if blank == 100:                                          # positions: within half a digit of the best
+        top = prob[:n, :100].argmax(-1)
+        far = (torch.arange(100, device=prob.device) - top[:, None]) % 100
+        near = (prob[:n, :100] * ((far <= 5) | (far >= 95))).sum(-1).tolist()
+    else:
+        near = prob[:n, :blank].amax(-1).tolist()
+    return min(near + prob[n:n + 1, blank].tolist())
 
 
 def photos(paths):

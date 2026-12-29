@@ -21,7 +21,7 @@ def run(s, x):
 
 
 for ds in ("failed_predictions_100", "real_integra_bad_predictions"):
-    d = f"data/train/{ds}/"
+    d = f"digits/{ds}/"
     rows = [l.rsplit(maxsplit=1) for l in open(d + "labels_100_shuffle.txt") if l.strip()]
     rows = random.Random(0).sample(rows, min(600, len(rows)))
     X = np.stack([np.asarray(Image.open(d + f if os.path.exists(d + f) else d + "images/" + f).convert("RGB")

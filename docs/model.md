@@ -21,13 +21,20 @@ window, level, 48 x 320 RGB
   -> compact inverted-bottleneck convolution backbone
   -> one light attention block across the width
   -> 10 learned digit queries, one per possible wheel
-  -> per query: 101 classes
+  -> per query: 11 classes
 ```
 
-Classes 0-99 are the wheel position in tenths of a digit; class 100 means "no wheel here". Soft labels
-are circular, so 9.9 is close to 0.0.
+Classes 0-9 are the digit; class 10 means "no wheel here", which is how one network reads counters of 4 to 10
+wheels without being told the number. A wheel between two digits counts as the next one from .7 of the way,
+the rule of the `labels_10.txt` files of
+[digit_recognizer](https://github.com/nliaudat/digit_recognizer).
+
+**The published weights are older**: trained before 2026-12-29, they have 101 classes (positions 0.0-9.9 in
+tenths, then "no wheel"). The code reads both, and the next section applies to them.
 
 ## Turning positions into digits (`tools/reading.py`)
+
+With 11 classes the digits are read as they are, and only the "no wheel" rule below applies.
 
 - A slot holds no wheel only when p(no wheel) is 0.9 or more. Picking the likeliest class instead drops
   faint or part-way last wheels.

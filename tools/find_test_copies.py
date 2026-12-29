@@ -73,7 +73,7 @@ if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else here
     labels = {path.replace("\\", "/"): readings(d) for path, d in p.boxed_photos() if len(d) >= 1}
     paths = sorted(labels)
-    d = "data/test/kaggle_toloka/"
+    d = "data/train/kaggle_toloka/"
     photos = {r["photo_name"]: kaggle_digits(r["value"]) for r in csv.DictReader(open(d + "data.csv", encoding="utf8"))}
     names = sorted(photos)
     with Pool(8) as pool:

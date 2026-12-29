@@ -127,7 +127,7 @@ def main():
                     executor.register_quantize_delegate(config=cfg, delegator=delegators[cfg])
     print("trained tensors", len(params), "values", sum(p.numel() for p in params), flush=True)
 
-    loader = DataLoader(t.Mixed(args.steps * args.batch, "v2", 0.5, False, 0.0), args.batch, num_workers=3,
+    loader = DataLoader(t.Mixed(args.steps * args.batch, "v2", 0.5), args.batch, num_workers=3,
                         pin_memory=True, drop_last=True,
                         worker_init_fn=lambda i: np.random.seed(torch.initial_seed() % 2**32))
     opt = torch.optim.Adam(params, args.lr)
@@ -138,8 +138,8 @@ def main():
         x, y = t.swap_wheels(x, y, source)
         x = t.augment(x, True, 0.0, 0.5)
         with torch.no_grad():
-            target = real(x).softmax(-1)
-        logits = executor.forward_with_gradient(x * 2 - 1)[0]
+            target = t.ten_classes(real(x).softmax(-1))         # older readers have 101 classes
+        logits = t.ten_logits(executor.forward_with_gradient(x * 2 - 1)[0])
         loss = 0.5 * t.loss_fn(logits, y, coarse) - 0.5 * (target * F.log_softmax(logits, -1)).sum(-1).mean()
         opt.zero_grad(set_to_none=True)
         loss.backward()

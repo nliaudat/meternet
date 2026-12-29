@@ -33,7 +33,8 @@ Writes float32 and int8 `.tflite` files for all three networks to `work/tflite/`
      undo them with each output's scale and zero point.
 2. **Find the counter** and cut it out level.
 3. **Run the up/down network** on the cut, and turn the rectangle if needed.
-4. **Run the reader.** It returns logits for 10 slots x 101 classes.
+4. **Run the reader.** The published one returns logits for 10 slots x 101 classes; one trained from
+   2026-12-29 on returns 10 x 11 (digits, then "no wheel"), with no carry to apply.
 5. **Decode** as in `tools/reading.py`: a slot is empty only when p(no wheel) is 0.9 or more; carry from
    the last wheel upwards.
 6. **Flag doubt** as in `confidence()` in `tools/read.py`: below 0.7, treat the reading as unsure.

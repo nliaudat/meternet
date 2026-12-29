@@ -10,7 +10,8 @@ services:
       - ./tools:/workspace/tools:ro
       - ./teachers:/workspace/teachers:ro
       - ./models:/workspace/models:ro
-      - ${METERNET_DATA:-./data}:/workspace/data:ro
+      - ${METERNET_DATA:-./data}:/workspace/data
+      - ${METERNET_DIGITS:-./digits}:/workspace/digits:ro
       - ./work:/workspace/work
     shm_size: 8gb
     deploy:

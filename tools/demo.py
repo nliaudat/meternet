@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 from read import MeterReader, SURE
 from reading import nearest
 
-ROOT = "data/test/kaggle_toloka"
+ROOT = "data/train/kaggle_toloka"
 clean = [n.strip() for n in open("tools/kaggle_clean.txt") if n.strip() and not n.startswith("#")]
 values = {r["photo_name"]: r["value"] for r in csv.DictReader(open(f"{ROOT}/data.csv"))}
 names = random.Random(2026).sample(sorted(n for n in clean if n in values), 5)
