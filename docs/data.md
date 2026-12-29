@@ -11,7 +11,7 @@ The licences below are what the downloaded copies state, or what was noted when 
 | folder | source | licence |
 |---|---|---|
 | `train/real_integra_data_collector` | the author's own captures, 120,621 windows from two meters | private, not published |
-| `train/d1_640x480`, `d3_1024x1024`, `d5_640x640`, `d7`, `pwa.v1i.tensorflow`, `water-meter-detection.v1i.tensorflow` | Roboflow Universe projects, listed below | CC BY 4.0 and MIT |
+| `train/d1_640x480`, `d3_1024x1024`, `d5_640x640`, `d7`, `pwa.v1i.tensorflow`, `water-meter-detection.v1i.tensorflow`, `digital_meter_water` | Roboflow Universe projects, listed below | CC BY 4.0 and MIT |
 | `train/lquintero07` | [water-meter-test](https://universe.roboflow.com/lquintero07/water-meter-test) | MIT |
 | `train/dryad_wordwheel` | [doi:10.5061/dryad.7d7wm3860](https://datadryad.org/dataset/doi:10.5061/dryad.7d7wm3860), detection and recognition parts, with the label patch | Dryad publishes under CC0; check the record |
 
@@ -22,8 +22,12 @@ Roboflow projects:
 [water-meter-detection (trung17)](https://universe.roboflow.com/trung17/water-meter-detection-acmux-jxuls),
 [utility-meter-reading](https://universe.roboflow.com/iitcnr/utility-meter-reading-dataset-for-automatic-reading-yolo),
 [pwa](https://universe.roboflow.com/pwa/pwa),
-[digital meter water](https://universe.roboflow.com/seeed-studio-dbk14/digital-meter-water) (MIT; skipped
-by the code, as these are not wheels).
+[digital meter water](https://universe.roboflow.com/seeed-studio-dbk14/digital-meter-water) (MIT).
+
+`digital_meter_water` (the download of that name, v5) is, despite its name, 3,071 photos of mechanical 5-wheel
+meters, nearly all one model. It was left out until 2026-12-28. `tools/unify.py` treats it apart: an `N` box is a
+wheel between two digits (no value), two boxes on one wheel are merged, a boxed `H` left of the counter is dropped,
+and every photo is taken as upright. It adds photos to the finder too.
 
 Two later downloads are not kept, because their photos were already
 held (compared by name and picture on 2026-12-28):

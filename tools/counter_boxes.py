@@ -43,7 +43,7 @@ def labels():
                     box = [int(r[k]) for k in ("xmin", "ymin", "xmax", "ymax")]
                     if r["class"] == "counter":
                         counters.append(box)
-                    elif len(r["class"]) == 1 and r["class"].isdigit():
+                    elif p.is_wheel(r["class"]):
                         digits.append(box)
     return out
 

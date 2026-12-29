@@ -94,7 +94,7 @@ def hull(points):
 
 
 def full_counters():
-    """(photo, digit boxes, turn) for Roboflow photos of a whole meter with 6 or more wheels boxed.
+    """(photo, digit boxes, turn) for Roboflow photos of a whole meter with every wheel boxed.
 
     The boxes apply to the stored pixels turned clockwise by turn degrees (docs/label_format.md)."""
     copies = p.test_copies()
@@ -105,7 +105,7 @@ def full_counters():
 
     return sorted((r["path"], [box(d["quad"]) for d in r["digits"]], r["turn"])
                   for name in p.ROBOFLOW for r in p.records(name)
-                  if len(r["digits"]) >= 6 and "exclude" not in r and r["path"] not in copies)
+                  if r["wheels"] and "exclude" not in r and r["path"] not in copies)
 
 
 @functools.lru_cache(maxsize=None)
@@ -297,7 +297,8 @@ def read(model, windows, device):
         prob = model(t.augment(b, False)).float().softmax(-1)
         for q, p, c in zip(t.wheels(prob), prob, prob.max(-1).values.tolist()):
             if q:                                   # confidence: that of the positions read
-                c = p[range(len(q)), q].clamp(min=1e-9).tolist()
+                step = 100 // (p.shape[-1] - 1)     # tenths per class: 10 for a digit reader
+                c = p[range(len(q)), [v // step for v in q]].clamp(min=1e-9).tolist()
             out.append((t.nearest(q), float(np.mean(np.log(c[:max(len(q), 1)])))))
     return out
 

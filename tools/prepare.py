@@ -112,7 +112,12 @@ def own_rows():
 # ---- box-annotated sets ----------------------------------------------------
 # the Roboflow downloads with a box on each wheel, one folder each under data/train/
 ROBOFLOW = ("d1_640x480", "d3_1024x1024", "d5_640x640", "d7", "pwa.v1i.tensorflow",
-            "water-meter-detection.v1i.tensorflow")
+            "water-meter-detection.v1i.tensorflow", "digital_meter_water")
+
+
+def is_wheel(name):
+    """A box round one wheel: its digit, or N (digital_meter_water) for a wheel caught between two digits."""
+    return name == "N" or (len(name) == 1 and name.isdigit())
 
 
 def boxed_photos(folders=ROBOFLOW + ("lquintero07",)):
@@ -121,7 +126,7 @@ def boxed_photos(folders=ROBOFLOW + ("lquintero07",)):
         for a in glob.glob(f"data/train/{folder}/*/_annotations.csv"):
             per = collections.defaultdict(list)
             for r in csv.DictReader(open(a, encoding="utf8")):
-                if r["class"].isdigit() and len(r["class"]) == 1:
+                if is_wheel(r["class"]):
                     per[r["filename"]].append([r["class"]] + [int(r[k]) for k in ("xmin", "ymin", "xmax", "ymax")])
             for name, d in per.items():
                 yield os.path.join(os.path.dirname(a), name), d

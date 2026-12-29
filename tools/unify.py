@@ -86,6 +86,22 @@ def size_of(path, exif=False):
 
 
 # ---- photos with a box round each wheel ---------------------------------------------------------
+def one_per_wheel(digits):
+    """digital_meter_water: one box for each wheel. A part-way wheel may carry a box for both its digits, and
+    the H printed left of the counter is sometimes boxed as a wheel."""
+    out = []
+    for v, b in sorted(digits, key=lambda d: d[1][0] + d[1][2]):
+        if out:
+            w, a = out[-1]
+            if min(a[2], b[2]) - max(a[0], b[0]) > 0.5 * min(a[2] - a[0], b[2] - b[0]):
+                out[-1] = (v if v == w else None, [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])])
+                continue
+        out.append((v, b))
+    if len(out) == 6 and out[0][0] != 0 and out[1][0] == 0:
+        out = out[1:]
+    return out
+
+
 def boxed_jobs(name):
     for ann in sorted(glob.glob(f"{ROOT}{name}/*/_annotations.csv")):
         split = os.path.basename(os.path.dirname(ann))
@@ -97,9 +113,11 @@ def boxed_jobs(name):
                 box = [int(r[k]) for k in ("xmin", "ymin", "xmax", "ymax")]
                 if r["class"] in COUNTER:
                     counters.append(box)
-                elif len(r["class"]) == 1 and r["class"].isdigit():
-                    digits.append((int(r["class"]), box))
+                elif p.is_wheel(r["class"]):
+                    digits.append((None if r["class"] == "N" else int(r["class"]), box))
         for file, (digits, counters, size) in per.items():
+            if name == "digital_meter_water":
+                digits = one_per_wheel(digits)
             yield name, f"{split}/{file}", tuple(size), digits, counters
 
 
@@ -141,7 +159,8 @@ def boxed_record(name, image, size, turn, digits, counters, flip):
             lo, hi = np.min(boxes, 0)[:2], np.max(boxes, 0)[2:]
             quad = box_quad(float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1]))
             quad = quad if a[0] > 0 else quad[2:] + quad[:2]
-    complete = not black_only and len(digits) >= 6
+    # 6 boxes or more are a whole counter; the meters of digital_meter_water have 5 wheels
+    complete = not black_only and len(digits) >= (5 if name == "digital_meter_water" else 6)
     r = record(image, size, "photo", quad, src, direction if quad else None, len(digits) if complete else None,
                [wheel(box_quad(*b), v, "given") for v, b in digits],
                group=os.path.basename(image).split(".rf.")[0])
@@ -238,11 +257,18 @@ def boxed(name, pool):
                     continue
                 q = probs[at:at + len(c)]
                 at += len(c)
-                scores.append((float(np.log(q[np.arange(len(c)), values] + 1e-3).sum()), float((q.argmax(1) == values).mean()), r, red_end(c)))
+                known = [i for i, v in enumerate(values) if v is not None]      # an N wheel says nothing
+                got = q[known, [values[i] for i in known]]
+                share = float((q[known].argmax(1) == [values[i] for i in known]).mean()) if known else 0.0
+                scores.append((float(np.log(got + 1e-3).sum()), share, r, red_end(c)))
             if not scores:
                 yield lost
                 continue
             best = max(range(len(scores)), key=lambda i: scores[i][0])
+            if name == "digital_meter_water" and scores[0][2]["counter"]:
+                scores[0][2]["counter"]["direction"] = "assumed"       # every photo of this set is upright
+                yield scores[0][2]
+                continue
             total, share, r, red = scores[best]
             rest = max((s[0] for i, s in enumerate(scores) if i != best), default=total)
             if share >= 0.5 and total - rest >= EVIDENCE:

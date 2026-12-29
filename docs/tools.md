@@ -16,6 +16,8 @@ says more.
 |---|---|
 | `captures.py` | loads the own captures (shared code) |
 | `check_teachers.py` | compares all teachers and checks their preprocessing |
+| `check_labels.py` | compares the labelled wheels of every set under `data/train/` with the 10-class teachers |
+| `export_wheels.py` | saves those wheels as single-digit sets in `data/digits/`, after `check_labels.py` |
 | `reread.py` | re-reads every capture with all teachers |
 | `teachers.py` | finds the teacher models (shared code) |
 | `clean_labels.py` | turns the teachers' outputs into labels using time order |
