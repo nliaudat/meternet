@@ -88,6 +88,11 @@ another folder. Then, in this order:
 `tools/run_all.py` runs steps 1 to 3 in one go, but trains without `--loose 0.5` into
 `work/runs/attention/`.
 
+`train.py --compile` runs the training step's model through `torch.compile`. It adds a start-up delay
+(40 s on CPU, 2 to 5 min on an RTX 4060). In a step benchmark it made settled GPU steps about 1.3 times
+faster and left CPU steps unchanged; the GPU was shared with another training, and the gain on a whole
+run has not been measured.
+
 `train.py --head conv` trains the plain convolution reader instead of the attention one.
 
 Outputs go to `work/`. The original files in `data/` are never changed; `unify.py` writes `labels.jsonl` next to them.
