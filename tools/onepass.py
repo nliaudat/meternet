@@ -3,14 +3,15 @@
     docker compose run --rm meternet python tools/onepass.py prepare
     docker compose run --rm meternet python tools/onepass.py train <run name> [--epochs 30] [--size 416]
     docker compose run --rm meternet python tools/onepass.py test <run name> [--sizes 416 640]
+    docker compose run --rm meternet python tools/onepass.py read <run name> photo.jpg ... [--sizes 1024]
 
 A centre-point detector: at every fourth pixel, a score for each digit 0-9, the box size and the exact
 centre. The digits found in one row, left to right, are the reading. It reads upright photos (tilted by
 up to about 45 degrees), not upside-down ones, and gives whole digits, no wheel positions.
 
 Trains on every picture of data/train with digit boxes (labels.jsonl): annotated photos, and windows
-whose boxes are equal parts. Writes only work/prepared/onepass/ and
-work/runs/<run name>/, and refuses a run name that already holds a model. Study: docs/one_pass.md.
+whose boxes are equal parts. Writes only work/prepared/onepass/,
+work/onepass/ and work/runs/<run name>/, and refuses a run name that already holds a model. Study: docs/one_pass.md.
 """
 import argparse, io, json, math, os, sys, time
 from multiprocessing import Pool
@@ -19,7 +20,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import prepare as p
@@ -325,18 +326,30 @@ def look(model, im, device, low, size=None):
     return row
 
 
-def read(model, im, device, low, zoom, size=None):
-    """(one look, with a second look close up) as digit strings."""
-    text = lambda row: "".join(str(int(v)) for v in row[:, 4])
+def detect(model, im, device, low, zoom, size=None):
+    """The rows of one look and of a second look close up, both in the picture's pixels."""
     first = look(model, im, device, low, size)             # the close look is at S, as trained
     if not zoom or len(first) == 0:
-        return text(first), text(first)
+        return first, first
     lo, hi = (first[:, :2] - first[:, 2:4] / 2).min(0), (first[:, :2] + first[:, 2:4] / 2).max(0)
     side = max(float((hi - lo).max()) * 1.6, 32)
     cx, cy = (lo + hi) / 2
     a, b = int(cx - side / 2), int(cy - side / 2)
     near = look(model, im.crop((a, b, a + int(side), b + int(side))), device, low)
-    return text(first), text(near if len(near) else first)
+    if len(near) == 0:
+        return first, first
+    near[:, :2] += (a, b)
+    return first, near
+
+
+def text_of(row):
+    return "".join(str(int(v)) for v in row[:, 4])
+
+
+def read(model, im, device, low, zoom, size=None):
+    """(one look, with a second look close up) as digit strings."""
+    first, near = detect(model, im, device, low, zoom, size)
+    return text_of(first), text_of(near)
 
 
 def held_score(model, stored, keep, device, low=0.25):
@@ -444,6 +457,28 @@ def test(name, device, sizes, lows=(0.15, 0.25)):
         h.write(json.dumps(res) + "\n")
 
 
+def show(name, files, device, size, low=0.25):
+    """Read photos and save each with its boxes drawn in work/onepass/<run name>/."""
+    model = Detector().to(device).eval()
+    model.load_state_dict(torch.load(f"work/runs/{name}/last.pt", map_location=device, weights_only=True))
+    out = f"work/onepass/{name}"
+    os.makedirs(out, exist_ok=True)
+    for file in files:
+        im = ImageOps.exif_transpose(Image.open(file)).convert("RGB")
+        row = detect(model, im, device, low, True, size)[1]
+        draw = ImageDraw.Draw(im)
+        wide = max(im.width // 300, 1)
+        font = ImageFont.load_default(max(im.width // 30, 14))
+        for x, y, w, h, digit, score in row:
+            draw.rectangle((x - w / 2, y - h / 2, x + w / 2, y + h / 2), outline=(0, 255, 0), width=wide)
+            draw.text((x, y - h / 2), str(int(digit)), fill=(255, 255, 0), font=font, anchor="md",
+                      stroke_width=2, stroke_fill=(0, 0, 0))
+        picture = f"{out}/{os.path.splitext(os.path.basename(file))[0]}.jpg"
+        im.save(picture, quality=92)
+        sure = f"  lowest score {row[:, 5].min():.2f}" if len(row) else ""
+        print(f"{file}: {text_of(row) or 'no digits found'}{sure}  -> {picture}", flush=True)
+
+
 def input_size(size):
     """Set the network input for this process (loader workers are forked, so they get it too)."""
     global S, M
@@ -452,8 +487,9 @@ def input_size(size):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=("prepare", "train", "test"))
+    ap.add_argument("what", choices=("prepare", "train", "test", "read"))
     ap.add_argument("run", nargs="?")
+    ap.add_argument("photos", nargs="*", help="pictures to read")
     ap.add_argument("--epochs", type=int, default=30)
     ap.add_argument("--batch", type=int, default=48)
     ap.add_argument("--workers", type=int, default=6)
@@ -477,7 +513,10 @@ def main():
         train(a.run, a.epochs, a.batch, a.workers, a.seed, device)
     else:
         input_size(json.load(open(kept))["size"] if os.path.exists(kept) else 416)
-        test(a.run, device, a.sizes or [S])
+        if a.what == "read":
+            show(a.run, a.photos, device, a.sizes[0] if a.sizes else S)
+        else:
+            test(a.run, device, a.sizes or [S])
 
 
 if __name__ == "__main__":
