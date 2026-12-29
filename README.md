@@ -16,7 +16,8 @@ photo -> counter finder -> up/down check -> reader -> "00123456" (+ "check" if u
 The number of wheels is not configured: the reader works it out (up to 10).
 
 **Status: research project.** The models run on a PC. ESP-DL (`.espdl`) and TensorFlow Lite exports
-exist, but **nothing has been run or timed on a chip**. The trained models are in [models/](models/README.md);
+exist. Only the TFLite reader **has been run on a chip**: about 0.9 s per inference on one ESP32-S3
+([measurements](docs/deployment.md#measured-on-an-esp32-s3)). The trained models are in [models/](models/README.md);
 the training data is not part of this repository.
 
 ## Accuracy

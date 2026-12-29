@@ -37,7 +37,8 @@ Multiply-adds of the current models (convolution and linear layers, counted on t
 | reader, 48 x 320 (attention products not counted) | 463,781 | 150 M | 1 | 150 M |
 | **chain** | 701,053 | | | **about 600 M** |
 
-Nothing of ours has been timed on a chip. Published ESP32-S3 model times, int8:
+Of our networks only the reader has been timed on a chip: 0.89 s per inference as TFLite on an ESP32-S3
+([measurements](deployment.md#measured-on-an-esp32-s3)). Published ESP32-S3 model times, int8:
 
 | detector | input | parameters | model time | source |
 |---|---|---|---|---|

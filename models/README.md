@@ -38,7 +38,8 @@ The reader is `attention_dmw_s1` (2026-12-29), digits only. Whole readings exact
 
 It trained on nine tenths of the Kaggle, SCUT-WMN and WMeter5K photos, so those sets no longer measure it,
 and there is no figure for it on unfamiliar Kaggle meters. The 68% in [Results](../docs/results.md)
-belongs to the reader published before. Nothing has been run on a chip.
+belongs to the reader published before. Of these files only
+`reader_uint8.tflite` has run on a chip: [timings on an ESP32-S3](../docs/deployment.md#measured-on-an-esp32-s3).
 
 ## Training data
 
