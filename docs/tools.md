@@ -48,6 +48,7 @@ says more.
 | `quantize.py` | int8 export for ESP-DL |
 | `qat.py` | quantization-aware training (experimental; needs files from earlier work in `work/`) |
 | `tflite_data.py`, `tflite_export.py`, `tflite_chain.py` | TensorFlow Lite export and checks |
+| `tflite_reader.py` | the reader as a uint8 `.tflite` for the ESP32 firmware, with test vectors |
 
 ## Lists kept with the code
 
