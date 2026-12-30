@@ -85,10 +85,13 @@ def one(item):
         if len(wheels) < 2:
             way = np.array([1.0, 0.0])
     tilt = math.atan2(way[1], way[0])
+    u = np.array([math.cos(tilt), math.sin(tilt)])              # along the row, and across it
+    v = np.array([-u[1], u[0]])
+    for n, q in enumerate(corners.reshape(-1, 4, 2)):           # width is the side that runs along the row:
+        if abs((q[1] - q[0]) @ u) < abs((q[1] - q[0]) @ v):     # image-aligned boxes on a sideways photo
+            wheels[n, 2:4] = wheels[n, [3, 2]]
     ignore = np.zeros((4, 2), np.float32)
     if not r["wheels"]:
-        u = np.array([math.cos(tilt), math.sin(tilt)])
-        v = np.array([-u[1], u[0]])
         a, b = corners @ u, corners @ v
         lo, hi = a.min() - 0.8 * np.ptp(a), a.max() + 0.8 * np.ptp(a)
         top, low = b.min() - 0.3 * np.ptp(b), b.max() + 0.3 * np.ptp(b)
@@ -99,7 +102,7 @@ def one(item):
 
 
 def prepare():
-    if os.path.exists(f"{PREP}/index.npz"):
+    if os.path.exists(f"{PREP}/index.npz") and "along_row" in np.load(f"{PREP}/index.npz"):
         print(f"{PREP} is already there", flush=True)
         return
     os.makedirs(PREP, exist_ok=True)
@@ -120,7 +123,7 @@ def prepare():
     held = np.array([t.held(r["group"]) for r, _ in todo])
     window = np.array([w for _, w in todo])
     np.savez(f"{PREP}/index.tmp.npz", start=start, count=count, tilt=tilt, wheels=wheels, held=held,
-             ignore=ignore, window=window)
+             ignore=ignore, window=window, along_row=True)
     os.replace(f"{PREP}/index.tmp.npz", f"{PREP}/index.npz")          # written last: marks "done"
     print(f"prepared {len(todo)} photos, {int(held.sum())} held out, {at / 1e9:.1f} GB", flush=True)
 
@@ -128,6 +131,8 @@ def prepare():
 class Stored:
     def __init__(self):
         i = np.load(f"{PREP}/index.npz")
+        if "along_row" not in i:                               # box sides swapped on sideways photos
+            raise SystemExit(f"{PREP} is out of date: run `onepass.py prepare` again")
         self.start, self.count, self.tilt, self.wheels, self.held, self.ignore, self.window = (
             i[k] for k in ("start", "count", "tilt", "wheels", "held", "ignore", "window"))
         self.bytes = None

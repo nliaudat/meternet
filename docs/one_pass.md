@@ -27,6 +27,8 @@ Whole readings right on the 1,046 Kaggle development photos:
 - Each figure is the best of the detection thresholds tried on these same photos (two or three).
 - A larger input did not raise the two-look result. A larger first look helps the single pass only.
 - Held-out fully boxed photos from the training datasets, one pass: 50.4% exact at 416, 55.6% at 640.
+- These runs had the box width and height swapped on sideways annotated photos (fixed 2026-12-30); they have
+  not been retrained.
 - Upside-down photos are not handled, and nothing was converted or timed for a chip.
 
 ## Recommendation
