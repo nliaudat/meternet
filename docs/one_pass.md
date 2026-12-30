@@ -59,6 +59,19 @@ below cannot be put down to the box fix alone.
   A ten-class detector gives no wheel position, so it cannot choose between the two digits.
 - Scripts: `work/onepass/unseen_test_data.py`, `work/onepass/misses_data.py`.
 
+**Last wheel one off accepted** (the accepted rule for whole photos since 2026-12-30; 9 and 0 are
+neighbours). The tables above are strict.
+
+| Kaggle photos | `onepass_s1` | `onepass_640_s1` | `onepass_data_640_s1` | chain, `attention_clean_s1` | chain, `attention_dmw_s1` |
+|---|---|---|---|---|---|
+| 1,046 development, best | 76.8% | 77.9% | **80.7%** | 82.6% | 89.8% |
+| 145 nobody trained on | 73.8% | 75.2% | **86.2%** | 82.1% | 91.0% |
+
+- On the 145, the new detector is above the chain with the clean reader (by 6 photos) and below the one with
+  `attention_dmw_s1` (by 7).
+- The rule also accepts a one-off digit on a wheel that does not stand between two digits.
+- Script: `work/onepass/lenient_data.py`. `reading.right()`, used by the other tools, is still strict.
+
 ## Recommendation
 
 Try it as a **side experiment with a permissive or custom detector at 416 input or more**, and keep the
