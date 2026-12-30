@@ -76,4 +76,5 @@ The threshold was picked after looking at these sets.
 - Training seeds differ by up to 15 points on the 100-photo test.
 - A wrong reading is only partly detectable.
 - Turned photos were tested with software rotation, not a real camera.
-- Nothing has been run or timed on a microcontroller.
+- On a microcontroller only the TFLite reader has been timed, on one ESP32-S3
+  ([measurements](deployment.md#measured-on-an-esp32-s3)); its accuracy there is not measured.

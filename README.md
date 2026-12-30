@@ -16,7 +16,8 @@ photo -> counter finder -> up/down check -> reader -> "00123456" (+ "check" if u
 The number of wheels is not configured: the reader works it out (up to 10).
 
 **Status: research project.** The models run on a PC. ESP-DL (`.espdl`) and TensorFlow Lite exports
-exist, but **nothing has been run or timed on a chip**. The trained models are in [models/](models/README.md);
+exist. Only the TFLite reader **has been run on a chip**: about 0.9 s per inference on one ESP32-S3
+([measurements](docs/deployment.md#measured-on-an-esp32-s3)). The trained models are in [models/](models/README.md);
 the training data is not part of this repository.
 
 ## Accuracy
@@ -25,6 +26,9 @@ Whole readings exactly right, float32 reader, on 100 Kaggle water-meter photos w
 the training data: **68.0%** (mean of three training seeds: 60, 75, 69%). With the counter outline
 drawn by hand instead of found: 74.3%. With so few photos the 95% range is about 9 points either way.
 More test sets, int8 figures and known limits: [docs/results.md](docs/results.md).
+
+The reader now in `models/` is a later, digit-only one without this test: see
+[models/README.md](models/README.md).
 
 ## Sample
 

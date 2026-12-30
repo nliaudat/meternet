@@ -3,6 +3,11 @@
 The firmware goes in `C:\Users\nl\Dropbox\home_automation\esphome_ai_component` (ESPHome external
 components). This page is the plan; nothing in that project has been changed.
 
+## Models
+
+The models to use are in `D:\meternet\models`. For the firmware they can be copied to
+`C:\Users\nl\Dropbox\home_automation\esphome_ai_component\samples\models`.
+
 ## Choices
 
 - **First firmware: the reader only.** A meter camera does not move, so the counter is set once as a crop
@@ -35,13 +40,13 @@ the chip is unknown.
 
 ### 0. Prepare the model (meternet): done
 
-`tools/tflite_reader.py` exports the digit-only reader (`attention_dmw_s1`) as `digit_recognizer` makes its
+`tools/tflite_uint8.py` exports the digit-only reader (`attention_dmw_s1`) as `digit_recognizer` makes its
 `_uint8` models: uint8 in (scale 1/255, zero point 0), uint8 softmax out (scale 1/256), int8 inside.
 
-- Model, 621 KB: `work/tflite_reader/meternet_reader_quantized_integer_quant_uint8.tflite`.
+- Model, 621 KB: `models/reader_uint8.tflite`.
   Input 1 x 48 x 320 x 3, output 1 x 10 x 11 (10 slots; class 10 means no wheel).
-- Test vectors in `work/tflite_reader/vectors/`: window (`.rgb`), output bytes of TensorFlow Lite's
-  reference kernels (`.out`), reading and confidence (`.txt`).
+- Test vectors in `work/tflite_uint8/vectors/`: input (`.rgb`) and output bytes of TensorFlow Lite's
+  reference kernels (`.out0`, `.out1`), for all three networks.
 - About 153 million multiply-accumulates per reading (converter's estimate).
 
 Whole readings exactly right, on the PC:

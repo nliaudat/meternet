@@ -1,6 +1,6 @@
 # Trained models
 
-The current finder, up/down check and reader. `tools/read.py` uses them when `work/runs/` has no model of
+The current finder, up/down check and digit reader. `tools/read.py` uses them when `work/runs/` has no model of
 your own.
 
 | network | PyTorch | ONNX | TFLite int8 | ESP-DL int8 (ESP32-S3) |
@@ -15,23 +15,34 @@ Pictures are RGB, channels first for ONNX.
 
 | network | input (height x width) | output |
 |---|---|---|
-| reader | 48 x 320, the level counter cut | logits, 10 slots x 101 classes (10 x 11 once retrained) |
+| reader | 48 x 320, the level counter cut | 10 slots x 11 classes: digits 0-9, then "no wheel" |
 | finder | 256 x 256, the photo | mask and box maps; turned into a rectangle by `tools/finder_box.py` |
 | up/down | 48 x 320 | one number; above 0 means upside down |
 
 - ONNX and ESP-DL take input in [-1, 1]: `pixel / 127.5 - 1`.
-- `*_uint8.tflite` take raw pixels (uint8, height x width x RGB).
+- `*_uint8.tflite` take the pixels as they are (uint8, height x width x RGB; scale 1/255, zero point 0) and
+  are int8 inside, made by `tools/tflite_uint8.py` as the digit_recognizer `_uint8` models are.
+- The reader's `.tflite` ends in a softmax (scale 1/256). The reader's ONNX and ESP-DL files give logits.
 
 See [Deployment](../docs/deployment.md) for decoding the reader's output.
 
 ## What to expect
 
-68% of whole readings right on photos of unfamiliar meters; see [Results](../docs/results.md), also for
-the int8 figures. Nothing has been run on a chip. These models learned from labels made by two earlier
-teacher models.
+The reader is `attention_dmw_s1` (2026-12-29), digits only. Whole readings exactly right on the PC:
+
+| test set | float | `.tflite` uint8 | `.espdl` |
+|---|---|---|---|
+| own_recent | 82.6% | 81.3% | 77.6% |
+| Dryad 5-digit | 97.8% | 97.7% | not scored |
+| Dryad 6-digit | 84.5% | 84.8% | not scored |
+
+It trained on nine tenths of the Kaggle, SCUT-WMN and WMeter5K photos, so those sets no longer measure it,
+and there is no figure for it on unfamiliar Kaggle meters. The 68% in [Results](../docs/results.md)
+belongs to the reader published before. Of these files only
+`reader_uint8.tflite` has run on a chip: [timings on an ESP32-S3](../docs/deployment.md#measured-on-an-esp32-s3).
 
 ## Training data
 
 Trained on the author's own captures, Roboflow sets (CC BY 4.0, MIT), the Dryad word-wheel set and, for
-the reader and up/down network, the training splits of SCUT-WMN (licence not recorded) and WMeter5K (none
+the reader and up/down network, SCUT-WMN (licence not recorded) and WMeter5K (none
 stated). Check that those terms allow your use, above all a commercial one. See [Data](../docs/data.md).

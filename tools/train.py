@@ -406,6 +406,8 @@ def main():
                     help="weight of the teachers' averaged output in the loss")
     ap.add_argument("--teachers", default="attention_red,attention_red_s1,attention_red_s2,"
                                           "attention_loose,attention_loose_s1,attention_loose_s2")
+    ap.add_argument("--compile", action="store_true",
+                    help="compile the training step's model with torch.compile (GPU and CPU)")
     args = ap.parse_args()
 
     torch.manual_seed(args.seed)
@@ -430,6 +432,8 @@ def main():
             t = MeterNet("attention", 1.0).to(device).eval()
             t.load_state_dict(torch.load(f"work/runs/{run}/last.pt", weights_only=False, map_location=device)["model"])
             teachers.append(t)
+    # shares the weights of `model`, which stays the one evaluated, saved and exported
+    forward = torch.compile(model) if args.compile else model
     opt = torch.optim.AdamW(model.parameters(), args.lr, weight_decay=0.05)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, args.lr, total_steps=args.epochs * args.steps,
                                                 pct_start=0.08)
@@ -460,7 +464,7 @@ def main():
                 x = augment(x, True, args.tilt, args.loose)
                 clean = x
             with torch.autocast(device, enabled=device == "cuda"):
-                logits = model(x)
+                logits = forward(x)
                 target = teacher_probs(teachers, clean) if teachers else None
             loss = loss_fn(logits, y, coarse)
             if teachers:

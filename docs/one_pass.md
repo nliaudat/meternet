@@ -2,8 +2,32 @@
 
 Question: can one detector that finds digits in the whole photo replace finder + up/down + reader?
 
-**No detector was trained.** This is measurements of the current models and data, published figures, and
-a proposed experiment.
+**A test detector has since been trained** ([results](#trained-test-detector-2026-12-29), `tools/onepass.py`):
+it reads clearly worse than the chain. The rest of this page is the study made before it: measurements of the
+current models and data, published figures, and the proposed experiment.
+
+## Trained test detector (2026-12-29)
+
+`tools/onepass.py`: a custom centre-point detector (543,894 parameters, ten digit classes), trained for 30
+epochs on 50,405 pictures with digit boxes (annotated photos, and windows cut into equal wheels), one seed
+per input size. "Two looks" finds the digits, then reads again close up, at the trained size.
+
+Whole readings right on the 1,046 Kaggle development photos:
+
+| trained at | size of the first look | one pass | two looks |
+|---|---|---|---|
+| 416 | 416 | 17.5% | 64.2% |
+| 416 | 640 | 48.2% | 63.8% |
+| 416 | 832 | 59.9% | 64.3% |
+| 416 | 1024 | 61.9% | 64.7% |
+| 640 | 640 | 31.6% | 63.8% |
+| 640 | 1024 | 59.1% | 64.8% |
+| chain, reader `attention_clean_s1` (not trained on Kaggle) | | | **77.2%** |
+
+- Each figure is the best of the detection thresholds tried on these same photos (two or three).
+- A larger input did not raise the two-look result. A larger first look helps the single pass only.
+- Held-out fully boxed photos from the training datasets, one pass: 50.4% exact at 416, 55.6% at 640.
+- Upside-down photos are not handled, and nothing was converted or timed for a chip.
 
 ## Recommendation
 
@@ -37,7 +61,8 @@ Multiply-adds of the current models (convolution and linear layers, counted on t
 | reader, 48 x 320 (attention products not counted) | 463,781 | 150 M | 1 | 150 M |
 | **chain** | 701,053 | | | **about 600 M** |
 
-Nothing of ours has been timed on a chip. Published ESP32-S3 model times, int8:
+Of our networks only the reader has been timed on a chip: 0.89 s per inference as TFLite on an ESP32-S3
+([measurements](deployment.md#measured-on-an-esp32-s3)). Published ESP32-S3 model times, int8:
 
 | detector | input | parameters | model time | source |
 |---|---|---|---|---|
