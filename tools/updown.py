@@ -1,10 +1,14 @@
 """Which end of a level counter cut is the left one. The finder gives the tilt only up to a half turn.
 
     docker compose run --rm meternet python tools/updown.py          train, work/runs/updown/
+    ... python tools/updown.py --no-own --run updown_data            public_train only, work/runs/updown_data/
+
+--no-own reads no own capture (work/prepared/own_*), for training or testing. --run names the run; a
+named run that already exists is not overwritten.
 
 upright(model, im, rect) returns the rectangle the right way round; cut it with finder.cut.
 """
-import json, os, sys
+import argparse, json, os, sys
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -44,13 +48,23 @@ def upright(model, im, rect, device="cuda"):
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--no-own", action="store_true", help="train and test without the own captures")
+    ap.add_argument("--run", help="write work/runs/<run>/, which must not exist yet")
+    args = ap.parse_args()
+    out = OUT
+    if args.run:
+        out = f"work/runs/{args.run}"
+        if os.path.exists(out):
+            raise SystemExit(f"{out} exists: choose another --run")
     torch.manual_seed(0)
     g = np.load(f"{t.DATA}/public_train_g.npy")
     public = t.load("public_train")[0][np.array([not t.held(k) for k in g])]
-    own = t.load("own_train")[0]
-    public, own = (torch.from_numpy(a).permute(0, 3, 1, 2) for a in (public, own))
+    # a quarter own meters: two meters only, so more would teach their look
+    parts = [(public, 256)] if args.no_own else [(public, 192), (t.load("own_train")[0], 64)]
+    parts = [(torch.from_numpy(a).permute(0, 3, 1, 2), n) for a, n in parts]
     model = UpDown().cuda()
-    print("parameters", sum(q.numel() for q in model.parameters()), "windows", len(public), len(own), flush=True)
+    print("parameters", sum(q.numel() for q in model.parameters()), "windows", *(len(a) for a, _ in parts), flush=True)
     epochs, steps = 12, 100
     opt = torch.optim.AdamW(model.parameters(), 5e-3, weight_decay=0.05)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, 5e-3, total_steps=epochs * steps)
@@ -58,8 +72,7 @@ def main():
         model.train()
         total = 0.0
         for _ in range(steps):
-            # a quarter own meters: two meters only, so more would teach their look
-            x = torch.cat([a[torch.randint(len(a), (n,))] for a, n in ((public, 192), (own, 64))]).cuda()
+            x = torch.cat([a[torch.randint(len(a), (n,))] for a, n in parts]).cuda()
             x = t.augment(x, True, loose=0.5)
             down = torch.rand(len(x), device="cuda") < 0.5
             x = torch.where(down[:, None, None, None], x.flip(2, 3), x)
@@ -72,7 +85,9 @@ def main():
         print(f"epoch {epoch + 1} loss {total / steps:.4f}", flush=True)
     model.eval()
     res = {}
-    for name in ("own_recent", "test_scut", "test_wmeter", "test_dryad5", "test_dryad6"):   # never trained on
+    # test_dryad5 and 6 are never trained on; public_train holds test_scut and test_wmeter (all but 1 in 10)
+    tests = ("test_scut", "test_wmeter", "test_dryad5", "test_dryad6")
+    for name in tests if args.no_own else ("own_recent", *tests):
         x = torch.from_numpy(t.load(name)[0]).permute(0, 3, 1, 2)
         with torch.no_grad():
             right = []
@@ -81,9 +96,9 @@ def main():
                 right += (model(b) <= 0).tolist() + (model(b.flip(2, 3)) > 0).tolist()
         res[name] = round(float(np.mean(right)), 4)
     print("RESULT", json.dumps(res), flush=True)
-    os.makedirs(OUT, exist_ok=True)
-    torch.save(model.state_dict(), f"{OUT}/last.pt")
-    json.dump(res, open(f"{OUT}/results.json", "w"))
+    os.makedirs(out, exist_ok=True)
+    torch.save(model.state_dict(), f"{out}/last.pt")
+    json.dump(res, open(f"{out}/results.json", "w"))
 
 
 if __name__ == "__main__":
