@@ -34,6 +34,14 @@ held (compared by name and picture on 2026-12-28):
 [water-meter-yfzw4](https://universe.roboflow.com/water-meter-yfzw4/water-meter-dataset) v3 (4 new photos of
 8,978) and [unilogic](https://universe.roboflow.com/unilogic/ocr-meter-reading) v2 (none), both CC BY 4.0.
 
+## Prepared windows are reused
+
+`prepare.py` keeps every window it cuts beside its source, in `data/train/<set>/prepared/window_56x352/`
+(`windows.bin` and one line per window in `keys.txt`). The next run cuts only pictures that are new or
+whose file size, turn or counter corners changed; labels are read afresh each time. Delete a set's
+`prepared/` folder to cut it again, for instance after changing the cutting code. Run one preparation at
+a time. The finder and detector preparations still keep their own files in `work/prepared/`.
+
 ## Single wheels
 
 The single-wheel crops behind the synthetic strips are not under `data/`. They are the `datasets/` folder of

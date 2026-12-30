@@ -8,8 +8,11 @@ Out, in work/prepared/:
   <split>_s.npy   str   (n,)             reading to compare against (tests)
   <split>_c.npy   uint8 (n,)             1 if the label is coarse (whole digits only)
   crops_x.npy / crops_y.npy              single wheels for synthetic strips
+
+The cut windows are also kept beside their source, in data/train/<set>/prepared/, and reused by the next
+run: only new or changed pictures are cut again. Labels are always read afresh. One run at a time.
 """
-import collections, csv, glob, json, os, sys
+import collections, csv, glob, hashlib, json, os, sys
 from multiprocessing import Pool
 import numpy as np
 from PIL import Image
@@ -76,12 +79,67 @@ def usable(r):
                 and "exclude" not in r and "doubt" not in r)
 
 
-def cut_one(r):
-    """(window, positions, reading, coarse) of one record; empty slots are blank if the wheel count is known."""
-    x = quad_window(turned_picture(r["path"], r["turn"]), r["counter"]["quad"])
+def pixels(r):
+    return quad_window(turned_picture(r["path"], r["turn"]), r["counter"]["quad"])
+
+
+def labels(r):
+    """(positions, reading, coarse) of one record; empty slots are blank if the wheel count is known."""
     pos = [IGNORE if d["value"] is None else d.get("position", 10 * d["value"]) for d in r["digits"]]
     text = "".join("?" if d["value"] is None else str(d["value"]) for d in r["digits"])
-    return x, slots(pos, BLANK if r["wheels"] else IGNORE), text, 1
+    return slots(pos, BLANK if r["wheels"] else IGNORE), text, 1
+
+
+def cut_one(r):
+    return (pixels(r), *labels(r))
+
+
+# ---- windows kept beside their source ----------------------------------------
+BYTES = H * W * 3
+
+
+def store(r):
+    """The folder that holds the cut windows of this record's dataset."""
+    return "/".join(r["path"].split("/")[:3]) + f"/prepared/window_{H}x{W}"
+
+
+def key(r):
+    """Everything the pixels depend on: a change of any of it means a new cut."""
+    what = [r["image"], os.path.getsize(r["path"]), r["turn"], r["counter"]["quad"], MARGIN_X, MARGIN_Y]
+    return hashlib.md5(json.dumps(what).encode()).hexdigest()
+
+
+def stored(folder):
+    """{key: place} of the windows already there; drops whatever a stopped run left half written."""
+    if not os.path.exists(f"{folder}/keys.txt"):
+        return {}
+    with open(f"{folder}/keys.txt", encoding="ascii") as f:
+        keys = [k for k in f.read().split("\n")[:-1]]
+    keys = keys[:os.path.getsize(f"{folder}/windows.bin") // BYTES]
+    os.truncate(f"{folder}/windows.bin", len(keys) * BYTES)
+    with open(f"{folder}/keys.txt", "w", encoding="ascii", newline="\n") as f:
+        f.writelines(k + "\n" for k in keys)
+    return {k: i for i, k in enumerate(keys)}
+
+
+def cut_all(pool, records_):
+    """cut_one of every record, in order; windows cut before are read back instead."""
+    where = [(store(r), key(r)) for r in records_]
+    have = {folder: stored(folder) for folder in {f for f, _ in where}}
+    todo = {w: r for w, r in zip(where, records_) if w[1] not in have[w[0]]}
+    print(f"  {len(records_) - len(todo)} windows reused, {len(todo)} to cut", flush=True)
+    for folder in have:
+        os.makedirs(folder, exist_ok=True)
+    for (folder, k), x in zip(todo, pool.imap(pixels, todo.values(), chunksize=16)):
+        with open(f"{folder}/windows.bin", "ab") as f:            # the window first: its key marks it whole
+            f.write(x.tobytes())
+        with open(f"{folder}/keys.txt", "a", encoding="ascii", newline="\n") as f:
+            f.write(k + "\n")
+        have[folder][k] = len(have[folder])
+    maps = {folder: np.memmap(f"{folder}/windows.bin", np.uint8, "r").reshape(-1, H, W, 3)
+            for folder, got in have.items() if got}
+    for r, (folder, k) in zip(records_, where):
+        yield (maps[folder][have[folder][k]], *labels(r))
 
 
 # ---- own captures ----------------------------------------------------------
@@ -263,7 +321,7 @@ def public_train(pool, boxed):
                          ("badger", [r for r in records("badger55") if usable(r)])):
         groups += [r["group"] if r["group"].startswith(source) else f"{source} {r['group']}" for r in part]
         todo += part
-    save("public_train", pool.imap(cut_one, todo, chunksize=16), len(todo))
+    save("public_train", cut_all(pool, todo), len(todo))
     np.save(f"{OUT}/public_train_g.npy", np.array(groups))
 
 
@@ -271,10 +329,10 @@ def save_tests(pool):
     kaggle = [r for r in records("kaggle_toloka") if usable(r)]
     for name, part in (("test_scut", of_split("scut_wmn", "test")), ("test_wmeter", of_split("WMeter5K", "val")),
                        ("test_dryad5", dryad(5, "test")), ("test_dryad6", dryad(6, "test"))):
-        save(name, map(test_item, pool.imap(cut_one, part, chunksize=16)), len(part))
+        save(name, map(test_item, cut_all(pool, part)), len(part))
     # the Kaggle reading is the whole value, not only the wheels it names
     read = (test_item((x, y, r["reading"], c))
-            for r, (x, y, _, c) in zip(kaggle, pool.imap(cut_one, kaggle, chunksize=4)))
+            for r, (x, y, _, c) in zip(kaggle, cut_all(pool, kaggle)))
     save("test_kaggle", read, len(kaggle))
 
 

@@ -31,6 +31,10 @@ Whole readings right on the 1,046 Kaggle development photos:
   not been retrained.
 - Upside-down photos are not handled, and nothing was converted or timed for a chip.
 
+Prepared pictures (photos at most 640 pixels, with their wheel boxes) are kept next to each dataset, in
+`data/train/<name>/prepared/boxes640/`. `onepass.Stored()` reads them as one list and builds again only the
+datasets whose `labels.jsonl` (or the list of test copies) changed; a changed picture file is not noticed.
+
 ## Recommendation
 
 Try it as a **side experiment with a permissive or custom detector at 416 input or more**, and keep the
