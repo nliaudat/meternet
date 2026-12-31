@@ -53,6 +53,18 @@ SCUT-WMN and the own captures. Windows turned the right way:
 
 The one before, trained with SCUT's training split, turned 91.5% of the SCUT test the right way.
 
+## Test model: `ssdyolo` digit detector
+
+`ssdyolo.pt`, `ssdyolo.onnx` and `ssdyolo_uint8.tflite` are run `ssdyolo_s1` of `tools/ssdyolo.py` (2026-12-30): one
+detector for the digits on the whole photo, in place of finder and reader. `tools/read.py` does not use it, and it
+reads fewer meters than the chain above. There is no ESP-DL file.
+
+- Input 416 x 416: ONNX in [-1, 1], channels first; `.tflite` uint8 as above.
+- Output `[1, 14, 3549]`: centre x, centre y, width, height (0..1 of the input), then ten digit scores, as
+  `output_format: yolov8` of the `tflite_detection` component reads it. Score threshold about 0.05.
+- Whole readings right on the 1,046 Kaggle development photos, `.tflite`: 60% with a second, close-up look; 17% with
+  one look at the stretched frame, which is all the component does today.
+
 ## Test model: `onepass` digit detector
 
 `onepass.pt`, `onepass.onnx` and `onepass_uint8.tflite` are run `onepass_data_640_s1` of `tools/onepass.py`
@@ -69,6 +81,29 @@ of finder and reader. `tools/read.py` does not use it. There is no ESP-DL file, 
   strict / last wheel one off accepted: `.pt` 67.6% / 80.0%, `.tflite` 67.6% / 79.3%. One look: 33.1% strict
   for both. The higher figures in [the study](../docs/one_pass.md) use a first look at 1024, which the
   `.tflite` cannot do: its input size is fixed.
+
+## Test model: `digitbox` digit-box finder
+
+`digitbox.pt`, `digitbox.onnx`, `digitbox_uint8.tflite` and `digitbox_esp32s3.espdl` are run `digitbox_s3` of
+`tools/digitbox.py` (2026-12-31), made by `tools/digitbox_export.py`: it finds every digit on the photo as a
+rotated box, without reading it. `tools/read.py` does not use it.
+
+- Input 416 x 416: the photo's long side shrunk or grown to 416, placed top left on grey (127). ONNX and ESP-DL
+  in [-1, 1]; `.tflite` uint8 as above.
+- Outputs are raw, at 104 x 104: `heat` (1 value, logit) and `box` (6 values: centre offset dx and dy, cos and
+  sin of twice the tilt, log width and height, in cells of 4 pixels). ONNX is channels first, `.tflite` channels
+  last, with `box` as its first output and `heat` as its second. Decoded by `peaks` of `tools/digitbox.py`.
+- Use a score threshold of 0.3. The `.espdl` scores come out lower: at 0.4 it misses far more.
+- One look, threshold 0.3, on the PC (the `.espdl` simulated; none has run on a chip):
+
+| | `.pt` | `.tflite` uint8 | `.espdl` |
+|---|---|---|---|
+| digits found, 1,497 held-out photos (IoU 0.5) | 83.8% | 84.2% | 83.8% |
+| digits found, 145 Kaggle photos never trained on (974 digits) | 95.1% | 95.3% | 90.8% |
+| box count exactly right, the same Kaggle photos | 60.0% | 58.6% | 53.8% |
+
+- A second, close-up look (`two_looks`) finds 87.7% of the held-out digits with the `.pt`; the int8 files have
+  not been scored that way. The ONNX graph needs about 5.4 MB of int8 tensors at this size.
 
 ## Training data
 
