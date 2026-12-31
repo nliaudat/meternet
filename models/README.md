@@ -119,3 +119,15 @@ rotated box, without reading it. `tools/read.py` does not use it.
 Trained on the author's own captures, Roboflow sets (CC BY 4.0, MIT), the Dryad word-wheel set and, for
 the reader, SCUT-WMN (licence not recorded) and, for the reader and up/down network, WMeter5K (none
 stated). Check that those terms allow your use, above all a commercial one. See [Data](../docs/data.md).
+
+## Test model: `perdigit` wheel reader
+
+`perdigit.pt`, `perdigit.onnx` and `perdigit_uint8.tflite` are run `perdigit_s1` of `tools/perdigit.py` (2026-12-31): one
+wheel at a time, cut out by the digit-box finder (`digitbox_s3`). Trained on `data/` only. `tools/read.py` does not
+use it. There is no ESP-DL file, and it has not run on a chip.
+
+- Input one wheel, 32 high x 20 wide, turned level, 0.9 to 1.0 times the digit box: ONNX in [-1, 1], channels first;
+  `.tflite` uint8 as above.
+- Output 10 values, digits 0-9: logits (ONNX), probabilities (`.tflite`, scale 1/256).
+- Whole readings right with the last wheel allowed to be one off, `.tflite`, the digit-box finder in float with its
+  second, close-up look: 79.4% of the 1,046 Kaggle development photos (strict 67.8%). With one look at 416: 57.3%.
