@@ -67,7 +67,9 @@ def unused():
     for name in MORE:
         for r in p.records(name):
             k = r["counter"]
-            if not k or r["path"] in used or r.get("split") == "test" or "exclude" in r or "doubt" in r:
+            if not k or r["path"] in used or "exclude" in r or "doubt" in r:
+                continue
+            if r.get("split") == "test" or r["image"].startswith("detection/test/"):    # detection has no split
                 continue
             tl, tr, _, bl = np.array(k["quad"], float)
             key = f"dryad {r['group']}" if name == "dryad_wordwheel" else r["group"]

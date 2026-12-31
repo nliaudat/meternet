@@ -11,6 +11,8 @@ as digit_recognizer's models. Trains on data/ only.
 The crops are cut with the boxes digit-box finds (run digitbox_s3), labelled by the wheel box they match,
 so training sees the boxes reading will give. The .tflite takes uint8 RGB (32 x 20) and gives ten uint8
 probabilities. A whole reading counts with the last wheel allowed to be one off (strict kept beside it).
+`export` also writes work/perdigit/<run name>_signed.onnx, the graph to publish as models/perdigit.onnx
+(input [-1, 1]).
 Writes work/prepared/perdigit/, work/perdigit/ and work/runs/<run name>/.
 """
 import argparse, json, math, os, sys, time
@@ -282,6 +284,16 @@ def export(name):
     model = load(name, "cpu")
     os.makedirs(OUT, exist_ok=True)
     torch.onnx.export(nn.Sequential(model, nn.Softmax(-1)).eval(), torch.zeros(1, 3, H, W), f"{OUT}/{name}.onnx",
+                      input_names=["image"], output_names=["digit"], opset_version=18, dynamo=False)
+    class Signed(nn.Module):                                 # as published: input [-1, 1], logits
+        def __init__(self):
+            super().__init__()
+            self.model = model
+
+        def forward(self, x):
+            return self.model((x + 1) * 0.5)
+
+    torch.onnx.export(Signed().eval(), torch.zeros(1, 3, H, W), f"{OUT}/{name}_signed.onnx",
                       input_names=["image"], output_names=["digit"], opset_version=18, dynamo=False)
     crops, _, held, _ = stored()
     at = np.random.default_rng(0).permutation(np.flatnonzero(held))[:1000]

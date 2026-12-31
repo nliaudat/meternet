@@ -8,6 +8,8 @@ tflite_detection component of esphome_ai_component (output_format: yolov8). Own 
     docker compose run -d --rm -v ./models:/workspace/models:ro tflite python tools/ssdyolo.py serve
     docker compose run --rm meternet python tools/ssdyolo.py test ssdyolo_s1
 
+`export` also writes work/ssdyolo/<run name>_signed.onnx, the graph to publish as models/ssdyolo.onnx
+(input [-1, 1]).
 Same pictures, augmentation and row reading as tools/onepass.py; only the network and its losses differ.
 The .tflite takes uint8 RGB and gives one uint8 tensor [1, 14, candidates]: centre x, centre y, width,
 height (all 0..1 of the input) and ten digit scores, scale 1/255. Boxes are wheel sized (width along the
@@ -304,6 +306,17 @@ class Export(nn.Module):
     def forward(self, x):
         logits, boxes = self.model(x)
         return torch.cat([(boxes * (1 / self.size)).clamp(0, 1), logits.sigmoid()], 2).transpose(1, 2)
+
+
+class Signed(nn.Module):
+    """The published ONNX file: Export with input in [-1, 1]."""
+
+    def __init__(self, model, size):
+        super().__init__()
+        self.decoded = Export(model, size)
+
+    def forward(self, x):
+        return self.decoded((x + 1) * 0.5)
 
 
 def anchors(size, device):
@@ -609,6 +622,8 @@ def export(name, pictures=500):
     torch.onnx.export(Heads(model).eval(), torch.zeros(1, 3, size, size), f"{OUT}/{name}.onnx", input_names=["image"],
                       output_names=[f"{v}{s}" for s in STRIDES for v in ("box", "cls")], opset_version=18,
                       dynamo=False)
+    torch.onnx.export(Signed(model, size).eval(), torch.zeros(1, 3, size, size), f"{OUT}/{name}_signed.onnx",
+                      input_names=["image"], output_names=["detections"], opset_version=18, dynamo=False)
     stored = Stored()
     rng = np.random.default_rng(0)
     calib = []
@@ -697,11 +712,12 @@ def test(name, lows, onepass_runs, device):
     # the current chain: finder, then reader
     cuts = {}
     state = torch.load("models/finder.pt", map_location="cpu")
-    finders = {"float_clean_s2": b.load("work/runs/finder_clean_s2/last.pt", device),
-               "float_models": b.load("models/finder.pt", device),
+    finders = {"float_models": b.load("models/finder.pt", device),
                "uint8_models": LiteFinder("models/finder_uint8.tflite", state["box.3.weight"].shape[0] == 8, device)}
-    if os.path.exists("work/runs/finder_data_s2/last.pt"):        # retrained on data/ only, as this detector is
-        finders["float_data_s2"] = b.load("work/runs/finder_data_s2/last.pt", device)
+    for run in ("finder_clean_s2", "finder_data_s2"):             # data_s2: on data/ only, as this detector is
+        if os.path.exists(f"work/runs/{run}/last.pt"):
+            key = "float_" + run.removeprefix("finder_")
+            finders[key] = b.load(f"work/runs/{run}/last.pt", device)
     for key, net in finders.items():
         got = []
         with torch.no_grad():
@@ -716,6 +732,8 @@ def test(name, lows, onepass_runs, device):
         return m
 
     for run in ("attention_clean_s1", "attention_dmw_s1"):
+        if not os.path.exists(f"work/runs/{run}/last.pt"):
+            continue
         for key in [k for k in cuts if k.startswith("float")]:
             score(f"chain_{key}_{run}", [a for a, _ in f.read(reader(run), cuts[key], device)])
     out = []                                                     # the firmware files: finder and reader uint8

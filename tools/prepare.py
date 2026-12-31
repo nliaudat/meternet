@@ -112,6 +112,8 @@ def key(r):
 def stored(folder):
     """{key: place} of the windows already there; drops whatever a stopped run left half written."""
     if not os.path.exists(f"{folder}/keys.txt"):
+        if os.path.exists(f"{folder}/windows.bin"):           # stopped before its first key
+            os.remove(f"{folder}/windows.bin")
         return {}
     with open(f"{folder}/keys.txt", encoding="ascii") as f:
         keys = [k for k in f.read().split("\n")[:-1]]
