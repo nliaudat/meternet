@@ -53,6 +53,23 @@ SCUT-WMN and the own captures. Windows turned the right way:
 
 The one before, trained with SCUT's training split, turned 91.5% of the SCUT test the right way.
 
+## Test model: `onepass` digit detector
+
+`onepass.pt`, `onepass.onnx` and `onepass_uint8.tflite` are run `onepass_data_640_s1` of `tools/onepass.py`
+(2026-12-30), made by `tools/onepass_export.py`: one detector for the digits on the whole upright photo, in place
+of finder and reader. `tools/read.py` does not use it. There is no ESP-DL file, and the `.tflite` needs at least
+19.8 MB of working memory, too much for an ESP32-S3 with 8 MB of PSRAM.
+
+- Input 640 x 640: the photo shrunk so its long side is 640, placed top left on grey (127). ONNX in [-1, 1],
+  channels first; `.tflite` uint8 as above.
+- Outputs are raw maps at 160 x 160: `heat`, 10 digit logits, and `box`, 4 values (centre offset x and y, log
+  width and height, in cells of 4 pixels). ONNX is channels first, `.tflite` channels last. Decoded by
+  `digits_found` and `row_of` of `tools/onepass.py`.
+- Whole readings on the 145 Kaggle photos never trained on, with a second, close-up look (score threshold 0.15),
+  strict / last wheel one off accepted: `.pt` 67.6% / 80.0%, `.tflite` 67.6% / 79.3%. One look: 33.1% strict
+  for both. The higher figures in [the study](../docs/one_pass.md) use a first look at 1024, which the
+  `.tflite` cannot do: its input size is fixed.
+
 ## Training data
 
 Trained on the author's own captures, Roboflow sets (CC BY 4.0, MIT), the Dryad word-wheel set and, for
