@@ -27,7 +27,50 @@ Whole readings right on the 1,046 Kaggle development photos:
 - Each figure is the best of the detection thresholds tried on these same photos (two or three).
 - A larger input did not raise the two-look result. A larger first look helps the single pass only.
 - Held-out fully boxed photos from the training datasets, one pass: 50.4% exact at 416, 55.6% at 640.
+- These runs had the box width and height swapped on sideways annotated photos (fixed 2026-12-30); the 640
+  one was trained again, below.
 - Upside-down photos are not handled, and nothing was converted or timed for a chip.
+
+Prepared pictures (photos at most 640 pixels, with their wheel boxes) are kept next to each dataset, in
+`data/train/<name>/prepared/boxes640/`. `onepass.Stored()` reads them as one list and builds again only the
+datasets whose `labels.jsonl` (or the list of test copies) changed; a changed picture file is not noticed.
+
+### Trained again with the box sides right (2026-12-30)
+
+`onepass_data_640_s1`: the same network, data, seed and 30 epochs at 640, with the box fix and **batch 16
+instead of 48**. A step at batch 48 needs about 15 GB and the GPU has 8 GB (at batch 32 one step took 3.1 s,
+at 16 0.21 s). So it also made three times as many optimizer steps, at the same learning rate: the gain
+below cannot be put down to the box fix alone.
+
+| | `onepass_s1` | `onepass_640_s1` | `onepass_data_640_s1` | chain, `attention_clean_s1` | chain, `attention_dmw_s1` |
+|---|---|---|---|---|---|
+| 1,046 Kaggle development photos, two looks, best | 64.7% | 64.8% | **67.4%** | 77.2% | 82.2% |
+| same, one pass, first look at 1024 | 61.9% | 59.1% | 58.8% | | |
+| 145 Kaggle photos nobody trained on, two looks from 1024 | 62.1% | 64.1% | **72.4%** | 77.2% | 82.1% |
+| Dryad test windows, 5 wheels (2,000) | 65.0% | 66.3% | 65.9% | 97.7% | 97.8% |
+| Dryad test windows, 6 wheels (400) | 43.8% | 48.8% | 47.8% | 84.3% | 84.5% |
+| held-out fully boxed photos, one pass | 50.4% | 55.6% | 57.3% | | |
+
+- The chain here is the one used before: `finder_clean_s2` and the reader named. `attention_dmw_s1` trained
+  on most of the 1,046 photos, so compare with it only on the 145.
+- 145 photos are few: 72.4% against 77.2% is 7 photos.
+- Of its 40 misses on the 145, **20 read the last wheel one off**. Seen on picture sheets, 18 of these wheels
+  clearly stand between two digits; the other 2 are too small to tell. In 4 more the last wheel got no box.
+  A ten-class detector gives no wheel position, so it cannot choose between the two digits.
+- Scripts: `work/onepass/unseen_test_data.py`, `work/onepass/misses_data.py`.
+
+**Last wheel one off accepted** (the accepted rule for whole photos since 2026-12-30; 9 and 0 are
+neighbours). The tables above are strict.
+
+| Kaggle photos | `onepass_s1` | `onepass_640_s1` | `onepass_data_640_s1` | chain, `attention_clean_s1` | chain, `attention_dmw_s1` |
+|---|---|---|---|---|---|
+| 1,046 development, best | 76.8% | 77.9% | **80.7%** | 82.6% | 89.8% |
+| 145 nobody trained on | 73.8% | 75.2% | **86.2%** | 82.1% | 91.0% |
+
+- On the 145, the new detector is above the chain with the clean reader (by 6 photos) and below the one with
+  `attention_dmw_s1` (by 7).
+- The rule also accepts a one-off digit on a wheel that does not stand between two digits.
+- Script: `work/onepass/lenient_data.py`. `reading.right()`, used by the other tools, is still strict.
 
 ## Recommendation
 

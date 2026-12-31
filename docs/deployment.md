@@ -79,8 +79,7 @@ also shows how to score the finder.
 3. **Run the up/down network** on the cut, and turn the rectangle if needed.
 4. **Run the reader.** It returns 10 slots x 11 classes (digits, then "no wheel"), with no carry to apply:
    probabilities from the `.tflite`, logits from the ONNX and ESP-DL files.
-5. **Decode** as in `tools/reading.py`: a slot is empty only when p(no wheel) is 0.9 or more; carry from
-   the last wheel upwards.
+5. **Decode**: a slot is empty only when p(no wheel) is 0.9 or more; otherwise take its likeliest digit.
 6. **Flag doubt** as in `confidence()` in `tools/read.py`: below 0.7, treat the reading as unsure.
 
 A meter only counts upward, so firmware can also reject a reading that goes backwards or rises faster

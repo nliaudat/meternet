@@ -131,7 +131,7 @@ def prepare(only_models=False):
     both = {}
     for name, step in UPDOWN_SETS:
         w = pixels(t.load(name)[0][::step])
-        both[name] = np.concatenate([w, w[:, :, ::-1]])            # as it is, then turned left to right
+        both[name] = np.concatenate([w, w[:, ::-1, ::-1]])        # as it is, then turned by 180 degrees
     np.savez(f"{OUT}/updown_test.npz", **both)
     print("written to", OUT)
 

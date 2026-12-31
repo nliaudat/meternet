@@ -29,12 +29,13 @@ wheels without being told the number. A wheel between two digits counts as the n
 the rule of the `labels_10.txt` files of
 [digit_recognizer](https://github.com/nliaudat/digit_recognizer).
 
-**The published weights are older**: trained before 2026-12-29, they have 101 classes (positions 0.0-9.9 in
-tenths, then "no wheel"). The code reads both, and the next section applies to them.
+The published weights (`models/`) have these 11 classes. Weights trained before 2026-12-29 have 101 classes
+(positions 0.0-9.9 in tenths, then "no wheel") and still load.
 
-## Turning positions into digits (`tools/reading.py`)
+## Decoding (`tools/reading.py`)
 
-With 11 classes the digits are read as they are, and only the "no wheel" rule below applies.
+With 11 classes the digits are read as they are, and only the first rule below applies. The other two are for
+older 101-class weights, which give wheel positions.
 
 - A slot holds no wheel only when p(no wheel) is 0.9 or more. Picking the likeliest class instead drops
   faint or part-way last wheels.

@@ -89,7 +89,7 @@ def prepare():
     turned = {}
     for name, step in UPDOWN_SETS:
         turned[name] = pixels(t.load(name)[0][::step])
-        turned[f"{name}_turned"] = turned[name][:, :, ::-1]
+        turned[f"{name}_turned"] = turned[name][:, ::-1, ::-1]
     np.savez(f"{OUT}/updown_test.npz", **turned)
     np.savez(f"{OUT}/finder_test.npz", photos=photos[::128])
 

@@ -1,7 +1,45 @@
 # ESP32-S3 firmware plan (2026-12-29)
 
 The firmware goes in `C:\Users\nl\Dropbox\home_automation\esphome_ai_component` (ESPHome external
-components). This page is the plan; nothing in that project has been changed.
+components). The firmware is done (2026-12-30); the plan below is kept as written before it, apart
+from the measurements.
+
+## Measured on the board (2026-12-30)
+
+ProKyber ESP32-S3 at 240 MHz, one reading every 60 s. It read `00240212`, published as 240212 and accepted
+by the validator, at 75.8% confidence.
+
+| step of a reading | time |
+|---|---|
+| JPEG decoding | about 13 ms |
+| turning (0.6 degrees) and cutting out the counter | 354 ms (209 ms with a hand-set zone) |
+| reader inference | 880 ms |
+| total, once the picture is taken | 1,247 ms |
+
+The flash warm-up adds 7 s before each picture.
+
+| search for the counter, only when needed (first search) | time |
+|---|---|
+| decoding the full picture | 0.84 s |
+| finder download (344 KB) | under 2 s |
+| finder inference, 3 looks | 1.15-1.17 s each |
+| up/down download (39 KB) | 0.9 s |
+| up/down inference, 2 runs (measured on the Freenove) | 0.12 s each |
+
+The longest pause of the main loop during the search was 1.6 s.
+
+| memory | value |
+|---|---|
+| free internal RAM, of 298 KB | 117 KB now, 65 KB at the lowest |
+| free PSRAM, of 8.39 MB | 6.63 MB now, 1.74 MB at the lowest (during a search) |
+| tensor arenas, in PSRAM | reader 1.10 MB (always loaded), finder 2.43 MB and up/down 0.52 MB (search only) |
+| reading task stack | 3,992 of 8,192 bytes at most |
+| firmware | 2.15 MB, 26.5% of the app space |
+
+- Free memory stayed steady for a minute, and the board had run over 5 minutes without a restart. That is
+  too short to rule out a leak.
+- The reading takes 1.25 s: inside the 5 s proposed below, above the component project's 270 ms target.
+- Not reported: a comparison of the chip's output bytes with the test vectors.
 
 ## Models
 
@@ -33,8 +71,7 @@ step: a lower bound for the arena, not a measurement.
 | finder | 256 x 256 | 2.39 MB | RESIZE_NEAREST_NEIGHBOR, two outputs |
 
 The three notable reader operations are in `tflite_op_processor`'s table. The project's S3 targets are
-an arena of up to 1 MB and under 270 ms per reading; the reader is at or over the first, and its time on
-the chip is unknown.
+an arena of up to 1 MB and under 270 ms per reading; the reader is over both (see the measurements).
 
 ## Steps
 

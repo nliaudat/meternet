@@ -10,10 +10,11 @@ centre. The digits found in one row, left to right, are the reading. It reads up
 up to about 45 degrees), not upside-down ones, and gives whole digits, no wheel positions.
 
 Trains on every picture of data/train with digit boxes (labels.jsonl): annotated photos, and windows
-whose boxes are equal parts. Writes only work/prepared/onepass/,
-work/onepass/ and work/runs/<run name>/, and refuses a run name that already holds a model. Study: docs/one_pass.md.
+whose boxes are equal parts. The prepared pictures are kept next to each dataset, in
+data/train/<name>/prepared/boxes640/, for any detector to reuse. Else writes only work/onepass/ and
+work/runs/<run name>/, and refuses a run name that already holds a model. Study: docs/one_pass.md.
 """
-import argparse, io, json, math, os, sys, time
+import argparse, hashlib, io, json, math, os, sys, time
 from multiprocessing import Pool
 import numpy as np
 import torch
@@ -28,7 +29,7 @@ import train as t
 from model import Inverted, MeterNet, conv
 from reading import right
 
-PREP = "work/prepared/onepass"
+CACHE = "prepared/boxes640"        # the prepared pictures of one dataset, in its own folder
 S, STRIDE = 416, 4                 # network input, and pixels per output cell
 M = S // STRIDE
 LONG = 640                         # stored photos are no larger than this
@@ -41,21 +42,19 @@ PHOTOS = p.ROBOFLOW + ("lquintero07",)
 WINDOWS = ("scut_wmn", "dryad_wordwheel", "UFPR-AMR", "WMeter5K", "badger55")
 
 
-def rows():
-    """Every record with a digit box, as (record, window set). No copies of Kaggle test photos, nothing
-    excluded or doubted, and not Dryad's test split, which stays a test."""
+def rows(name):
+    """Every record of one dataset with a digit box, as (record, window set). No copies of Kaggle test
+    photos, nothing excluded or doubted, and not Dryad's test split, which stays a test."""
     copies = p.test_copies()
-    out = []
-    for name in PHOTOS + WINDOWS:
-        kept = 0
-        for r in p.records(name):
-            if ("exclude" in r or "doubt" in r or r["path"] in copies or not any(d["quad"] for d in r["digits"])
-                    or (name == "dryad_wordwheel" and r.get("split") == "test")):
-                continue
-            kept += 1
-            if name == "badger55" and kept % 5:        # one meter, one view: a fifth is plenty
-                continue
-            out.append((r, name in WINDOWS))
+    out, kept = [], 0
+    for r in p.records(name):
+        if ("exclude" in r or "doubt" in r or r["path"] in copies or not any(d["quad"] for d in r["digits"])
+                or (name == "dryad_wordwheel" and r.get("split") == "test")):
+            continue
+        kept += 1
+        if name == "badger55" and kept % 5:        # one meter, one view: a fifth is plenty
+            continue
+        out.append((r, name in WINDOWS))
     return out
 
 
@@ -85,10 +84,13 @@ def one(item):
         if len(wheels) < 2:
             way = np.array([1.0, 0.0])
     tilt = math.atan2(way[1], way[0])
+    u = np.array([math.cos(tilt), math.sin(tilt)])              # along the row, and across it
+    v = np.array([-u[1], u[0]])
+    for n, q in enumerate(corners.reshape(-1, 4, 2)):           # width is the side that runs along the row:
+        if abs((q[1] - q[0]) @ u) < abs((q[1] - q[0]) @ v):     # image-aligned boxes on a sideways photo
+            wheels[n, 2:4] = wheels[n, [3, 2]]
     ignore = np.zeros((4, 2), np.float32)
     if not r["wheels"]:
-        u = np.array([math.cos(tilt), math.sin(tilt)])
-        v = np.array([-u[1], u[0]])
         a, b = corners @ u, corners @ v
         lo, hi = a.min() - 0.8 * np.ptp(a), a.max() + 0.8 * np.ptp(a)
         top, low = b.min() - 0.3 * np.ptp(b), b.max() + 0.3 * np.ptp(b)
@@ -98,44 +100,82 @@ def one(item):
     return packed.getvalue(), wheels, tilt, ignore
 
 
-def prepare():
-    if os.path.exists(f"{PREP}/index.npz"):
-        print(f"{PREP} is already there", flush=True)
-        return
-    os.makedirs(PREP, exist_ok=True)
-    todo = rows()
+def stamp(name):
+    """Changes with anything a dataset's prepared pictures depend on, apart from the pictures themselves."""
+    h = hashlib.sha1(repr((1, LONG, MOST)).encode())            # 1: the version of one()
+    h.update("\n".join(sorted(p.test_copies())).encode())
+    with open(f"data/train/{name}/labels.jsonl", "rb") as f:
+        h.update(f.read())
+    return h.hexdigest()
+
+
+def built(name):
+    index = f"data/train/{name}/{CACHE}/index.npz"
+    if not os.path.exists(index):
+        return False
+    with np.load(index) as i:
+        return str(i["stamp"]) == stamp(name)
+
+
+def save(name, todo, results):
+    """photos.bin (JPEGs end to end) and index.npz of one dataset from one() of each of its rows()."""
+    out = f"data/train/{name}/{CACHE}"
+    os.makedirs(out, exist_ok=True)
+    mine = f"{out}/{os.getpid()}"                              # two runs may build at once
     wheels = np.zeros((len(todo), MOST, 5), np.float32)
-    start, count, tilt, ignore, at = [0], [], [], [], 0
-    with Pool(6) as pool, open(f"{PREP}/photos.bin", "wb") as out:
-        for n in range(0, len(todo), 500):                     # in parts: results must not pile up in memory
-            for i, (x, w, a, q) in enumerate(pool.map(one, todo[n:n + 500], chunksize=8), n):
-                out.write(x)
-                at += len(x)
-                start.append(at)
-                wheels[i, :len(w)] = w
-                count.append(len(w))
-                tilt.append(a)
-                ignore.append(q)
-            print(min(n + 500, len(todo)), "of", len(todo), flush=True)
-    held = np.array([t.held(r["group"]) for r, _ in todo])
-    window = np.array([w for _, w in todo])
-    np.savez(f"{PREP}/index.tmp.npz", start=start, count=count, tilt=tilt, wheels=wheels, held=held,
-             ignore=ignore, window=window)
-    os.replace(f"{PREP}/index.tmp.npz", f"{PREP}/index.npz")          # written last: marks "done"
-    print(f"prepared {len(todo)} photos, {int(held.sum())} held out, {at / 1e9:.1f} GB", flush=True)
+    start, count, tilt, ignore = [0], [], [], []
+    with open(f"{mine}.bin", "wb") as f:
+        for i, (x, w, a, q) in enumerate(results):
+            f.write(x)
+            start.append(start[-1] + len(x))
+            wheels[i, :len(w)] = w
+            count.append(len(w))
+            tilt.append(a)
+            ignore.append(q)
+    np.savez(f"{mine}.npz", start=start, count=count, tilt=tilt, wheels=wheels, ignore=ignore,
+             held=np.array([t.held(r["group"]) for r, _ in todo]), image=[r["image"] for r, _ in todo],
+             stamp=stamp(name))
+    os.replace(f"{mine}.bin", f"{out}/photos.bin")
+    os.replace(f"{mine}.npz", f"{out}/index.npz")               # written last: marks "done"
+    print(f"{out}: {len(todo)} photos, {start[-1] / 1e9:.2f} GB", flush=True)
+
+
+def prepare():
+    """Build what is missing or out of date."""
+    todo = [name for name in PHOTOS + WINDOWS if not built(name)]
+    if not todo:
+        return
+    with Pool(6) as pool:
+        for name in todo:
+            r = rows(name)
+            parts = (pool.map(one, r[n:n + 500], chunksize=8)    # in parts: results must not pile up in memory
+                     for n in range(0, len(r), 500))
+            save(name, r, (x for part in parts for x in part))
 
 
 class Stored:
+    """The prepared pictures of every dataset, as one list."""
+
     def __init__(self):
-        i = np.load(f"{PREP}/index.npz")
-        self.start, self.count, self.tilt, self.wheels, self.held, self.ignore, self.window = (
-            i[k] for k in ("start", "count", "tilt", "wheels", "held", "ignore", "window"))
-        self.bytes = None
+        prepare()
+        parts = []
+        for name in PHOTOS + WINDOWS:
+            with np.load(f"data/train/{name}/{CACHE}/index.npz") as i:
+                parts.append({k: i[k] for k in ("start", "count", "tilt", "wheels", "held", "ignore")})
+        for k in ("count", "tilt", "wheels", "held", "ignore"):
+            setattr(self, k, np.concatenate([q[k] for q in parts]))
+        sizes = [len(q["count"]) for q in parts]
+        self.window = np.repeat([name in WINDOWS for name in PHOTOS + WINDOWS], sizes)
+        self.source = np.repeat(np.arange(len(parts)), sizes)
+        self.start = np.concatenate([q["start"][:-1] for q in parts])
+        self.end = np.concatenate([q["start"][1:] for q in parts])
+        self.bytes = {}
 
     def photo(self, i):
-        if self.bytes is None:
-            self.bytes = np.memmap(f"{PREP}/photos.bin", np.uint8, "r")
-        return Image.open(io.BytesIO(self.bytes[self.start[i]:self.start[i + 1]].tobytes())).convert("RGB")
+        s = int(self.source[i])
+        if s not in self.bytes:
+            self.bytes[s] = np.memmap(f"data/train/{(PHOTOS + WINDOWS)[s]}/{CACHE}/photos.bin", np.uint8, "r")
+        return Image.open(io.BytesIO(self.bytes[s][self.start[i]:self.end[i]].tobytes())).convert("RGB")
 
 
 def targets(wheels, ignore=None):
