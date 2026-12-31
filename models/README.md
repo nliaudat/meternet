@@ -53,6 +53,15 @@ SCUT-WMN and the own captures. Windows turned the right way:
 
 The one before, trained with SCUT's training split, turned 91.5% of the SCUT test the right way.
 
+The finder is `finder_data_s2` (2026-12-30), trained with the `digital_meter_water` photos too. Readings right with
+the reader above on the Kaggle tuning photos (not the 100 clean ones): 81.6% of all 1,046 with the `.pt`, against
+82.2% for the finder before (`finder_clean_s2`). On every third of them (342):
+
+| finder | `.pt` | `.tflite` uint8 | `.espdl` (simulated) |
+|---|---|---|---|
+| this one | 82.7% | 82.5% | 81.9% |
+| the one before | 81.6% | 82.2% | not scored |
+
 ## Test model: `ssdyolo` digit detector
 
 `ssdyolo.pt`, `ssdyolo.onnx` and `ssdyolo_uint8.tflite` are run `ssdyolo_s1` of `tools/ssdyolo.py` (2026-12-30): one
