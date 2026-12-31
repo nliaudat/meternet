@@ -9,7 +9,8 @@ One "wheel" heat map and, per cell, a rotated box (offset, double angle of the r
 quarter of the input. The network is finder_box.BoxFinder without its counter mask: the layers d1-d5, the
 top-down sums and the box branch start from models/finder.pt; the heat branch starts as a copy of the box
 branch. Trains on the pictures onepass.rows() gives. Where not every wheel is boxed, a strip round the row
-is not judged. Windows whose boxes are equal slices teach centre and width, not height.
+is not judged. Windows whose boxes are equal slices teach centre and row direction, not size. A photo box
+labelled upright on a tilted row is trained as the tilted box with the same upright bounds.
 Writes work/prepared/digitbox/, work/runs/<run name>/ and work/digitbox/.
 """
 import argparse, io, json, math, os, sys, time
@@ -35,6 +36,7 @@ BASE = "models/finder.pt"
 S, STRIDE = 416, 4                  # training input, pixels per output cell
 M = S // STRIDE
 LONG, MOST = 640, 16
+LEFT_OUT = ("scut_wmn",)             # not trained on: no interest for finding boxes
 
 
 # ---- preparation -----------------------------------------------------------
@@ -138,6 +140,27 @@ class Stored:
 
 
 # ---- training pictures -----------------------------------------------------
+def tilted_boxes(wheels, row):
+    """Wheels labelled upright on a row tilted by row (3 to 35 degrees off the box), each turned to the row
+    and shrunk so that its upright bounds stay the label's. A side never goes below a fifth of the label's.
+    Returns the wheels and which of them changed."""
+    out, changed = wheels.copy(), np.zeros(len(wheels), bool)
+    for n, v in enumerate(wheels):
+        a = math.atan2(v[3], v[2])
+        d = (row - a + math.pi / 2) % math.pi - math.pi / 2
+        square = abs((a + math.pi / 4) % (math.pi / 2) - math.pi / 4) < math.radians(1.5)
+        if not (square and math.radians(3) < abs(d) <= math.radians(35)):
+            continue
+        along, other = math.hypot(v[2], v[3]), math.hypot(v[4], v[5])
+        c, sn = math.cos(d), abs(math.sin(d))
+        w = max((along * c - other * sn) / (c * c - sn * sn), 0.2 * along)
+        h = max((other * c - along * sn) / (c * c - sn * sn), 0.2 * other)
+        u = np.array([math.cos(a + d), math.sin(a + d)])
+        out[n, 2:4], out[n, 4:6] = w * u, h * np.array([-u[1], u[0]])
+        changed[n] = True
+    return out, changed
+
+
 def box_of(w):
     """(centre, width, height, tilt) of wheels [cx, cy, ax, ay, bx, by]."""
     a, c = w[:, 2:4], w[:, 4:6]
@@ -151,8 +174,8 @@ def corners(c, a, b):
     return np.stack([c - a / 2 - b / 2, c + a / 2 - b / 2, c + a / 2 + b / 2, c - a / 2 + b / 2])
 
 
-def targets(wheels, whole, ignore, tall):
-    """Heat (M, M), where it counts, box values (6, M, M) and where each counts. tall: heights are real."""
+def targets(wheels, whole, ignore, sized):
+    """Heat (M, M), where it counts, box values (6, M, M) and where each counts. sized: widths and heights are real."""
     heat, care = np.zeros((M, M), np.float32), np.ones((M, M), np.float32)
     centre, width, height, angle = box_of(wheels)
     if ignore is not None:
@@ -179,7 +202,7 @@ def targets(wheels, whole, ignore, tall):
             for u in range(max(i - 1, 0), min(i + 2, M)):
                 box[:, v, u] = (x - u, y - v, math.cos(2 * a), math.sin(2 * a),
                                 math.log(max(w, 1) / STRIDE), math.log(max(h, 1) / STRIDE))
-                at[:, v, u] = 1, 1, 1, 1, 1, float(tall)
+                at[:, v, u] = 1, 1, 1, 1, float(sized), float(sized)
     return heat, care, box, at
 
 
@@ -188,6 +211,12 @@ class Train(Dataset):
 
     def __init__(self, stored, keep):
         self.s, self.keep = stored, keep
+        self.wheels, self.turned = stored.wheels.astype(float), 0
+        for i in keep:
+            n = stored.count[i]
+            if n >= 3 and not stored.window[i]:                 # two centres give no sure row
+                self.wheels[i, :n], changed = tilted_boxes(self.wheels[i, :n], float(stored.tilt[i]))
+                self.turned += int(changed.sum())
 
     def __len__(self):
         return len(self.keep)
@@ -196,7 +225,7 @@ class Train(Dataset):
         s, i = self.s, self.keep[n]
         rng = np.random.default_rng(int(torch.randint(2 ** 31, (1,))))
         im = s.photo(i)
-        w = s.wheels[i, :s.count[i]].astype(float)
+        w = self.wheels[i, :s.count[i]]
         tilt = float(s.tilt[i])
         turn = math.radians(rng.uniform(-180, 180) if rng.random() < 0.4 else rng.uniform(-20, 20)) - tilt
         row = w[:, :2].mean(0)
@@ -285,7 +314,7 @@ def train(name, epochs, batch, workers, seed, device):
     os.makedirs(out, exist_ok=True)
     torch.manual_seed(seed)
     stored = Stored()
-    keep = np.flatnonzero(~stored.held)
+    keep = np.flatnonzero(~stored.held & ~np.isin(stored.source, LEFT_OUT))
     model = DigitBox()
     start_from_finder(model)
     model.to(device)
@@ -294,7 +323,9 @@ def train(name, epochs, batch, workers, seed, device):
     windows = stored.window[keep]                               # three draws in four are photos
     weights = np.where(windows, 0.25 / max(windows.sum(), 1), 0.75 / max((~windows).sum(), 1))
     sampler = WeightedRandomSampler(torch.from_numpy(weights), min(len(keep), 24000), replacement=True)
-    loader = DataLoader(Train(stored, keep), batch, sampler=sampler, num_workers=workers, pin_memory=True,
+    data = Train(stored, keep)
+    print(f"{data.turned:,} upright boxes on tilted rows trained as tilted boxes", flush=True)
+    loader = DataLoader(data, batch, sampler=sampler, num_workers=workers, pin_memory=True,
                         persistent_workers=workers > 0, drop_last=True)
     opt = torch.optim.AdamW(model.parameters(), 4e-3, weight_decay=0.05)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, 4e-3, total_steps=epochs * len(loader), pct_start=0.08)
