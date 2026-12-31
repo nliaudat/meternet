@@ -41,8 +41,20 @@ and there is no figure for it on unfamiliar Kaggle meters. The 68% in [Results](
 belongs to the reader published before. Of these files only
 `reader_uint8.tflite` has run on a chip: [timings on an ESP32-S3](../docs/deployment.md#measured-on-an-esp32-s3).
 
+The up/down network is `updown_noscut_balanced` (2026-12-31): `tools/updown.py --no-own --balance`, so without
+SCUT-WMN and the own captures. Windows turned the right way:
+
+| test set | float | `.tflite` uint8 | `.espdl` |
+|---|---|---|---|
+| SCUT (not trained on) | 88.3% | 88.6% | 90.5% |
+| WMeter5K (nine in ten trained on) | 99.6% | 99.6% | 99.6% |
+| Dryad 5-digit | 98.9% | 98.9% | 99.0% |
+| Dryad 6-digit | 91.0% | 91.0% | 92.0% |
+
+The one before, trained with SCUT's training split, turned 91.5% of the SCUT test the right way.
+
 ## Training data
 
 Trained on the author's own captures, Roboflow sets (CC BY 4.0, MIT), the Dryad word-wheel set and, for
-the reader and up/down network, SCUT-WMN (licence not recorded) and WMeter5K (none
+the reader, SCUT-WMN (licence not recorded) and, for the reader and up/down network, WMeter5K (none
 stated). Check that those terms allow your use, above all a commercial one. See [Data](../docs/data.md).
